@@ -3,7 +3,7 @@
    Todo lo que se hace queda primero en el celular (IndexedDB) y después se sube a la nube
    cuando hay internet. El stock que se ve = catálogo de la notebook + operaciones nuevas. */
 
-const VERSION = '1.0.22';
+const VERSION = '1.0.25';
 const F = {};            // espacio de nombres compartido con app.js
 
 /* ───────────── IndexedDB ───────────── */
@@ -71,8 +71,38 @@ F.cargar = async function () {
   S.sync.ultima = (await kvGet('ultimaSync')) || '';
   S.ops = new Map();
   for (const o of await opsTodas()) S.ops.set(o.u, o);
+  await cargarFotosGuardadas();
   F.recalcular();
 };
+/* v1.0.25 — miniaturas de fotos subidas a la notebook: se bajan UNA vez y quedan guardadas en el celular */
+F.fotos = {};                                   // código de foto -> data URL (en memoria)
+const _RE_FOTO_DATA = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
+async function cargarFotosGuardadas() {
+  try {
+    const rango = IDBKeyRange.bound('foto:', 'foto:\uffff');
+    const claves = await tx('kv', 'readonly', s => s.getAllKeys(rango));
+    const vals = await tx('kv', 'readonly', s => s.getAll(rango));
+    F.fotos = {};
+    (claves || []).forEach((k, i) => { if (_RE_FOTO_DATA.test(vals[i] || '')) F.fotos[String(k).slice(5)] = vals[i]; });
+  } catch (e) { F.fotos = {}; }
+}
+async function bajarFotos() {
+  const sn = S.snap; if (!sn) return 0;
+  const usadas = new Set(sn.prods.filter(p => p.fh).map(p => p.fh));
+  const faltan = [...usadas].filter(h => !F.fotos[h]);
+  let nuevas = 0;
+  for (let i = 0; i < faltan.length; i += 20) {
+    let r; try { r = await hub('foto_get', { hs: faltan.slice(i, i + 20) }, 45000); } catch (e) { break; }   // script de Google viejo o sin internet: se reintenta en la próxima
+    const f = (r && r.fotos) || {};
+    for (const h of Object.keys(f)) {
+      if (!/^p\d{1,9}_[0-9a-f]{8}$/.test(h) || !_RE_FOTO_DATA.test(f[h])) continue;
+      F.fotos[h] = f[h]; await kvSet('foto:' + h, f[h]); nuevas++;
+    }
+  }
+  // limpia las que ya no usa ningún producto
+  for (const h of Object.keys(F.fotos)) if (!usadas.has(h)) { delete F.fotos[h]; try { await tx('kv', 'readwrite', s => { s.delete('foto:' + h); }); } catch (e) {} }
+  return nuevas;
+}
 F.guardarCfg = async c => { S.cfg = c; await kvSet('cfg', c); };
 F.guardarCart = () => kvSet('cart', S.cart);
 F.guardarMay = () => kvSet('may', S.may);
@@ -150,6 +180,7 @@ F.sincronizar = async function (manual) {
         huboCambio = true;
       }
     }
+    try { if (await bajarFotos()) huboCambio = true; } catch (e) { /* las fotos nunca frenan la sincronización */ }
     await podar();
     S.sync.estado = 'ok'; S.sync.error = ''; S.sync.ultima = ahora(); await kvSet('ultimaSync', S.sync.ultima);
     if (huboCambio) F.recalcular();

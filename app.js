@@ -118,8 +118,10 @@ function stockTag(p) {
 /* v1.0.22 — foto chica y botón i (descripción): se tocan y abren la ficha grande */
 function fotoSegura(u) { return /^https:\/\/[^\s"'<>`\\]+$/i.test(u || '') ? u : ''; }
 function fotoMini(u) { return fotoSegura(u).replace(/([?&])sz=w\d+/, '$1sz=w160'); }
+/* v1.0.25: foto subida a la notebook (miniatura guardada en el celular) */
+function fotoLocal(p) { return (p && p.fh && F.fotos && F.fotos[p.fh]) || ''; }
 function miniFotoHTML(p, cls) {
-  const m = fotoMini(p.im); if (!m || !p.key) return '';
+  const m = fotoMini(p.im) || fotoLocal(p); if (!m || !p.key) return '';
   return `<img class="${cls}" src="${esc(m)}" data-act="info" data-k="${esc(p.key)}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'">`;
 }
 function infoBtnHTML(p) {
@@ -127,7 +129,7 @@ function infoBtnHTML(p) {
 }
 function infoProducto(key) {
   const p = S.derivado.P.get(key); if (!p) return;
-  const g = fotoSegura(p.im), det = (p.de || '').trim();
+  const g = fotoSegura(p.im) || fotoLocal(p), det = (p.de || '').trim();
   if (!g && !det) return;
   hoja(tituloHoja(p.n) + (g ? `<img class="foto-grande" src="${esc(g)}" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'">` : '')
     + (det ? `<p class="detalle">${esc(det)}</p>` : '')
