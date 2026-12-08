@@ -12,13 +12,18 @@
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="estilos.css">
+<script>/* aplica el diseño elegido antes de dibujar (evita el parpadeo) */
+try{var u=JSON.parse(localStorage.getItem('fgm-ui')||'null');if(u){var R=document.documentElement;R.setAttribute('data-modo',u.modo||'claro');R.setAttribute('data-estilo',u.estilo||'clasico');R.setAttribute('data-barra',u.barra||'abajo');R.setAttribute('data-letra',u.letra||'normal');if(u.color)R.style.setProperty('--pri',u.color);}}catch(e){}
+</script>
 </head>
 <body>
 <div id="app">
   <header id="top">
     <div id="titulo">FeGest <span>Feria</span></div>
     <button id="estado" type="button" data-act="sync" aria-label="Estado de sincronización"><i id="punto"></i><span id="estadoTxt">…</span></button>
-    <button id="menu" type="button" data-act="ajustes" aria-label="Ajustes">⚙</button>
+    <button class="ib" type="button" data-act="ia" aria-label="IAFEF, ayudante">🤖</button>
+    <button class="ib" type="button" data-act="contactos" aria-label="Contactos de WhatsApp">👥</button>
+    <button id="menu" class="ib" type="button" data-act="ajustes" aria-label="Ajustes">⚙</button>
   </header>
   <main id="main"></main>
   <div id="barraCarrito" hidden></div>
@@ -34,6 +39,7 @@
 <div id="hoja" hidden></div>
 <div id="aviso" hidden></div>
 <script src="nucleo.js"></script>
+<script src="iafef.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

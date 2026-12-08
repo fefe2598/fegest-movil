@@ -3,7 +3,7 @@
    Todo lo que se hace queda primero en el celular (IndexedDB) y después se sube a la nube
    cuando hay internet. El stock que se ve = catálogo de la notebook + operaciones nuevas. */
 
-const VERSION = '1.0.25';
+const VERSION = '1.0.26';
 const F = {};            // espacio de nombres compartido con app.js
 
 /* ───────────── IndexedDB ───────────── */
@@ -41,6 +41,7 @@ const S = F.S = {
   cart: [],
   may: { on: false, pct: null },
   promos: [],
+  tk: {},
   sync: { estado: 'idle', ultima: '', error: '', enCurso: false },
   derivado: null,
 };
@@ -66,6 +67,7 @@ F.cargar = async function () {
   for (const x of S.cart) if (!x.combo && x.ofe == null) { x.base = x.base != null ? x.base : x.pr; x.ofe = x.pr; }   // carrito guardado por una versión anterior
   S.may = (await kvGet('may')) || { on: false, pct: null };
   S.promos = (await kvGet('promos')) || [];
+  S.tk = (await kvGet('tk')) || {};
   S.fondo = (await kvGet('fondo')) || '';
   S.ultCierre = (await kvGet('ultCierre')) || '';
   S.sync.ultima = (await kvGet('ultimaSync')) || '';
@@ -89,6 +91,7 @@ async function cargarFotosGuardadas() {
 async function bajarFotos() {
   const sn = S.snap; if (!sn) return 0;
   const usadas = new Set(sn.prods.filter(p => p.fh).map(p => p.fh));
+  for (const p of sn.prods) for (const v of (p.vs || [])) if (v[2] && /^p\d{1,9}_[0-9a-f]{8}$/.test(v[2])) usadas.add(v[2]);      // v1.0.26: fotos de variantes
   const faltan = [...usadas].filter(h => !F.fotos[h]);
   let nuevas = 0;
   for (let i = 0; i < faltan.length; i += 20) {
@@ -214,8 +217,10 @@ F.recalcular = function () {
   if (!sn) { S.derivado = null; return; }
   const refs = sn.refs || {};
   const P = new Map(), Fi = new Map();
-  for (const p of sn.prods) P.set('i:' + p.i, Object.assign({}, p, { key: 'i:' + p.i, vs: p.vs ? p.vs.map(x => [x[0], x[1]]) : null }));
-  for (const f of sn.fiados) Fi.set('i:' + f.i, Object.assign({}, f, { key: 'i:' + f.i }));
+  for (const p of sn.prods) P.set('i:' + p.i, Object.assign({}, p, { key: 'i:' + p.i, vs: p.vs ? p.vs.map(x => x.slice()) : null }));
+  for (const f of sn.fiados) Fi.set('i:' + f.i, Object.assign({}, f, { key: 'i:' + f.i, it: f.it ? f.it.map(x => x.slice()) : null, pd: f.pd ? f.pd.slice() : [] }));
+  const CT = new Map();                              // contactos: teléfono (solo números) -> [id, nombre, teléfono, descripción]
+  for (const c of (sn.ct || [])) CT.set(String(c[2]).replace(/\D/g, ''), c.slice());
   const kP = it => {
     if (it.id) return 'i:' + it.id;
     if (it.ref) { const r = refs[it.ref]; return (r && r[0] === 'prod') ? 'i:' + r[1] : 'r:' + it.ref; }
@@ -263,12 +268,59 @@ F.recalcular = function () {
       mover(p.items, -1);
       const k = 'r:' + (p.ref || o.u);
       if (!(refs[p.ref || o.u] && Fi.has('i:' + refs[p.ref || o.u][1])))
-        Fi.set(k, { key: k, c: p.cliente, t: +p.total || 0, p: +p.pagado || 0, nuevo: true });
+        Fi.set(k, { key: k, c: p.cliente, t: +p.total || 0, p: +p.pagado || 0, nuevo: true, f: (o.ts || '').slice(0, 10), pd: [],
+          it: (p.items || []).map(i => [null, i.n, i.c, Math.round((+i.pr || 0) * (+i.c || 0) * 100) / 100]) });
     } else if (o.k === 'fiado_pago') {
-      const f = Fi.get(kF(p)); if (f) f.p += (+p.monto || 0);
+      const f = Fi.get(kF(p)); if (f) { f.p += (+p.monto || 0); if (p.det && p.det.length) f.pd = (f.pd || []).concat(p.det); }
+    } else if (o.k === 'fiado_items') {                                  // v1.0.26: se sumaron productos a un fiado
+      const f = Fi.get(kF(p)); if (!f) continue;
+      mover(p.items, -1);
+      const suma = (p.items || []).reduce((a, i) => a + (+i.pr || 0) * (+i.c || 0), 0);
+      f.t = Math.round((f.t + suma) * 100) / 100;
+      f.it = (f.it || []).concat((p.items || []).map(i => [null, i.n, i.c, Math.round((+i.pr || 0) * (+i.c || 0) * 100) / 100]));
+    } else if (o.k === 'prod_masivo') {                                  // v1.0.26: edición masiva
+      const ids = (p.prods || []).map(kP).filter(Boolean).map(k => P.get(k)).filter(Boolean);
+      const r = F.calcMasivo(ids, p);
+      if (!r.error) for (const fila of r.filas) {
+        const x = P.get(fila.k); if (!x) continue;
+        if (fila.precio) x.p = fila.precio[1];
+        if (fila.costo) x.co = fila.costo[1];
+        if (fila.stock) x.s = fila.stock[1];
+        if (fila.categoria) x.c = fila.categoria[1];
+      }
+    } else if (o.k === 'contacto') {                                      // v1.0.26: contacto nuevo
+      const d = String(p.telefono || '').replace(/\D/g, '');
+      if (d) CT.set(d, [0, p.nombre, d, p.descripcion || '']);
     }
   }
-  S.derivado = { P, Fi, ventas, anuladas, kP };
+  S.derivado = { P, Fi, ventas, anuladas, kP, CT };
+};
+
+/* v1.0.26 — Edición masiva: calcula el antes/después (mismas reglas que la notebook).
+   regla = { precio:{modo,valor}, costo:{...}, stock:{...}, categoria, redondeo } · prods = productos ya derivados (con .key) */
+F.calcMasivo = function (prods, r) {
+  const red = parseFloat(r.redondeo) || 0, r2 = n => Math.round(n * 100) / 100;
+  const nuevo = (act, reg, entero) => {
+    const v = parseFloat(reg.valor); if (isNaN(v)) return { error: 'El valor no es un número' };
+    let n = reg.modo === 'fijo' ? v : reg.modo === 'pct' ? act * (1 + v / 100) : reg.modo === 'suma' ? act + v : NaN;
+    if (isNaN(n)) return { error: 'Modo de cambio desconocido' };
+    if (red > 0 && !entero) n = Math.floor(n / red + 0.5) * red;
+    n = r2(n); if (entero) n = Math.floor(n + 0.5);
+    return { n };
+  };
+  const filas = [], errores = [];
+  for (const p of prods) {
+    const f = { k: p.key, n: p.n };
+    if (r.precio && r.precio.modo) { const x = nuevo(p.p, r.precio); if (x.error) return { error: x.error }; if (x.n < 0) { errores.push('«' + p.n + '»: el precio quedaría negativo'); continue; } f.precio = [p.p, x.n]; }
+    if (r.costo && r.costo.modo) { const x = nuevo(p.co || 0, r.costo); if (x.error) return { error: x.error }; if (x.n < 0) { errores.push('«' + p.n + '»: el costo quedaría negativo'); continue; } f.costo = [p.co || 0, x.n]; }
+    if (r.stock && r.stock.modo) {
+      if (p.vs && p.vs.length) f.stockOmitido = true;
+      else { const x = nuevo(p.s, r.stock, true); if (x.error) return { error: x.error }; if (x.n < 0) { errores.push('«' + p.n + '»: el stock quedaría negativo'); continue; } f.stock = [p.s, x.n]; }
+    }
+    if (r.categoria) f.categoria = [p.c, String(r.categoria).trim().slice(0, 80)];
+    filas.push(f);
+  }
+  return { filas, errores };
 };
 
 F.productos = () => S.derivado ? [...S.derivado.P.values()] : [];

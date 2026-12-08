@@ -5,7 +5,7 @@ const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&a
 const mon = n => ((S.snap && S.snap.neg && S.snap.neg.moneda) || '$') + ' ' + Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
 const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const r2 = n => Math.round(n * 100) / 100;
-const ui = { combo: null, tab: 'vender', q: '', cat: '', pq: '', fq: '', cobro: null };
+const ui = { combo: null, tab: 'vender', q: '', cat: '', pq: '', fq: '', cobro: null, fFiltro: 'imp', vVista: 'todas', fa: null, mas: null, ia: null };
 const ICONO = { 'EFECTIVO': '💵', 'TRANSFERENCIA': '📲', 'QR': '📱', 'DÉBITO': '💳', 'CRÉDITO': '💳' };
 const METODOS = () => (S.snap && S.snap.metodos) || ['EFECTIVO', 'TRANSFERENCIA', 'QR', 'DÉBITO', 'CRÉDITO'];
 const cap = m => m === 'QR' ? 'QR' : m.charAt(0) + m.slice(1).toLowerCase();
@@ -42,6 +42,7 @@ F.alActualizar = function () {
 
 /* ───────────── pantallas ───────────── */
 function render() {
+  uiAplicar();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === ui.tab));
   F.pintarEstado();
   if (!S.cfg) { $('#tabs').hidden = true; $('#top').hidden = false; return bienvenida(); }
@@ -130,9 +131,11 @@ function infoBtnHTML(p) {
 function infoProducto(key) {
   const p = S.derivado.P.get(key); if (!p) return;
   const g = fotoSegura(p.im) || fotoLocal(p), det = (p.de || '').trim();
-  if (!g && !det) return;
+  const vf = (p.vs || []).filter(v => fotoVar(v));
+  if (!g && !det && !vf.length) return;
   hoja(tituloHoja(p.n) + (g ? `<img class="foto-grande" src="${esc(g)}" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'">` : '')
     + (det ? `<p class="detalle">${esc(det)}</p>` : '')
+    + (vf.length ? `<div class="vgal">${vf.map(v => `<figure><img src="${esc(fotoVar(v))}" data-act="vfoto" data-k="${esc(p.key)}" data-v="${esc(v[0])}" alt="" referrerpolicy="no-referrer"><figcaption>${esc(v[0])}</figcaption></figure>`).join('')}</div>` : '')
     + `<p class="nota" style="margin:4px 0 0">${mon(F.precioOferta(p))} · ${p.s <= 0 ? 'sin stock' : p.s + ' u.'}</p>`
     + `<div class="dos" style="margin-top:10px"><button class="btn sec" data-act="cerrar">Cerrar</button><button class="btn" data-act="addinfo" data-k="${esc(p.key)}">＋ Agregar al carrito</button></div>`);
 }
@@ -181,8 +184,7 @@ function agregarAlCarrito(key, variante) {
   if (navigator.vibrate) navigator.vibrate(15);
 }
 function elegirVariante(p) {
-  hoja(tituloHoja(p.n) + `<p class="nota">Elegí la variante:</p>` + p.vs.map(v =>
-    `<button class="fila" data-act="addv" data-k="${esc(p.key)}" data-v="${esc(v[0])}"><div class="nom"><b>${esc(v[0])}</b></div><span class="stock ${v[1] <= 0 ? 'cero' : v[1] <= 2 ? 'bajo' : ''}">${v[1] <= 0 ? 'Sin stock' : v[1] + ' u.'}</span></button>`).join(''));
+  hoja(tituloHoja(p.n) + `<p class="nota">Elegí la variante (tocá la foto para verla grande):</p>` + p.vs.map(v => filaVariante(p, v, 'addv', true)).join(''));
 }
 function barraCarrito() {
   const b = $('#barraCarrito'); const n = S.cart.reduce((a, x) => a + x.c, 0);
@@ -294,9 +296,12 @@ function abrirCombo(pre) {
       `<span class="chip" style="display:inline-flex;gap:8px;align-items:center"><span data-act="promousar" data-i="${i}">${esc(p.nombre)} · ${mon(p.precio)}</span><b data-act="promoborrar" data-i="${i}" style="opacity:.6">✕</b></span>`).join('')}</div>` : '') +
     `<label class="campo">Nombre (opcional)</label><input id="cbn" class="entrada" maxlength="60" placeholder="Ej: 2 desodorantes" value="${esc(ui.combo.nombre)}">
      <label class="campo">Agregar productos</label>
-     <div class="dos"><input id="cbq" type="search" class="entrada" autocomplete="off" placeholder="Buscar producto o código…"><button class="btn sec" style="flex:none" data-act="cbmanualtoggle">✍ A mano</button></div>
-     <div id="cbman" hidden style="background:#f9fafb;border-radius:12px;padding:10px;margin-top:6px"><div class="dos"><input id="cbmn" class="entrada" placeholder="Descripción"><input id="cbmp" class="entrada" inputmode="decimal" placeholder="Precio"></div>
-       <div class="dos" style="margin-top:6px"><input id="cbmc" class="entrada" inputmode="decimal" placeholder="Costo (opcional)"><button class="btn sec" data-act="cbmanualok">Agregar</button></div></div>
+     <div class="dos"><input id="cbq" type="search" class="entrada" autocomplete="off" placeholder="Buscar producto o código…"><button class="btn sec" style="flex:none" data-act="cbmanualtoggle">✍ A mano / nuevo</button></div>
+     ${!ui.combo.editando && S.cart.some(x => !x.combo) && !ui.combo.deCarrito ? '<button class="btn sec ancho chico" style="margin-top:6px" data-act="cbcarrito">🛒 Armar el combo con lo que ya tengo en el carrito</button>' : ''}
+     <div id="cbman" hidden style="background:var(--sup2);border-radius:12px;padding:10px;margin-top:6px"><div class="nota" style="margin-bottom:6px">Para algo que no está cargado: se suma al combo y, si querés, queda guardado como producto.</div><div class="dos"><input id="cbmn" class="entrada" placeholder="Descripción"><input id="cbmp" class="entrada" inputmode="decimal" placeholder="Precio"></div>
+       <div class="dos" style="margin-top:6px"><input id="cbmc" class="entrada" inputmode="decimal" placeholder="Costo (opcional)"><input id="cbmq" class="entrada" inputmode="numeric" placeholder="Cantidad" value="1"></div>
+       <label class="campo" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="cbmg"> Guardarlo también como producto nuevo (con ese stock)</label>
+       <button class="btn ancho" style="margin-top:6px" data-act="cbmanualok">Agregar al combo</button></div>
      <div id="cbres"></div>
      <div id="cbn-hint" class="nota"></div>
      <div id="cblista"></div>
@@ -331,7 +336,7 @@ function cbBuscar() {
 function cbAgregar(key, variante) {
   const p = S.derivado.P.get(key); if (!p) return;
   if (p.vs && p.vs.length && variante == null) {
-    $('#cbres').innerHTML = `<div class="nota">${esc(p.n)}: elegí la variante</div>` + p.vs.map(v => `<button class="fila" data-act="cbaddv" data-k="${esc(key)}" data-v="${esc(v[0])}"><div class="nom"><b>${esc(v[0])}</b></div><span class="stock">${v[1]} u.</span></button>`).join('');
+    $('#cbres').innerHTML = `<div class="nota">${esc(p.n)}: elegí la variante</div>` + p.vs.map(v => filaVariante(p, v, 'cbaddv')).join('');
     return;
   }
   const lid = key + (variante ? '|' + variante : ''); const ex = ui.combo.items.find(i => i.lid === lid);
@@ -350,6 +355,7 @@ function cbValidar() {
 }
 function cbAlCarrito() {
   const t = cbValidar(); if (!t) return; const c = ui.combo;
+  if (c.deCarrito) S.cart = S.cart.filter(x => !c.deCarrito.includes(x.lid));
   const linea = { lid: 'C' + Date.now(), combo: true, n: c.nombre || 'Combo', cit: c.items.map(i => ({ k: i.k, n: i.n, c: i.c, lista: i.lista, libre: !!i.libre, co: i.co || 0 })), pr: t.precio, lista: t.lista, c: 1 };
   if (c.editando && c.pos != null) S.cart.splice(c.pos, 0, linea); else S.cart.push(linea);
   F.guardarCart(); cerrar(); barraCarrito(); aviso('🎁 Combo agregado · ' + mon(t.precio), 'ok');
@@ -396,13 +402,14 @@ function itemsOp() {
   });
   return { items, combos };
 }
+function cobroCampos() { const c = ui.cobro; if (!c) return; if ($('#cliente')) c.cliente = $('#cliente').value; if ($('#ctel')) c.tel = $('#ctel').value; }
 function totalCobro() {
   const c = ui.cobro; const base = totalCarrito();
   return c.metodo === 'CRÉDITO' ? r2(base * (1 + (parseFloat(c.rec) || 0) / 100)) : base;
 }
 function abrirCobro() {
   if (!S.cart.length) return;
-  ui.cobro = { metodo: 'EFECTIVO', rec: '', recibido: '', cliente: '', nota: '', dividir: false, pagos: [] };
+  ui.cobro = { metodo: 'EFECTIVO', rec: '', recibido: '', cliente: '', tel: '', nota: '', dividir: false, pagos: [] };
   pintarCobro();
 }
 function pintarCobro() {
@@ -423,7 +430,9 @@ function pintarCobro() {
     }
   }
   hoja(tituloHoja('Cobrar') + `<div class="grande" id="totalCobro" style="text-align:center">${mon(tot)}</div>` + extra +
-    `<label class="campo">Cliente (opcional)</label><input id="cliente" class="entrada" maxlength="60" placeholder="Mostrador" value="${esc(c.cliente)}">
+    `<label class="campo">Cliente (opcional)</label><input id="cliente" class="entrada" maxlength="60" placeholder="Mostrador" value="${esc(c.cliente)}" list="ctnombres">
+     <label class="campo">WhatsApp del cliente (opcional · para mandarle el ticket)</label><input id="ctel" class="entrada" inputmode="tel" maxlength="24" placeholder="Código de área + número" value="${esc(c.tel)}" list="cttels">
+     <datalist id="ctnombres">${F.contactos().slice(0, 300).map(x => `<option value="${esc(x[1])}">`).join('')}</datalist><datalist id="cttels">${F.contactos().slice(0, 300).map(x => `<option value="${esc(x[2])}">${esc(x[1])}</option>`).join('')}</datalist>
      <button class="btn ok ancho" style="margin-top:14px;padding:15px;font-size:17px" data-act="confirmarVenta">✔ Confirmar venta</button>
      <div class="dos" style="margin-top:8px"><button class="btn sec" data-act="dividir">${c.dividir ? 'Un solo medio' : 'Dividir pago'}</button><button class="btn sec" data-act="fiar">📒 Fiar</button></div>`);
 }
@@ -439,9 +448,10 @@ async function confirmarVenta() {
     if (!pagos.length || Math.abs(suma - tot) > 0.5) return aviso(`La suma (${mon(suma)}) no da el total (${mon(tot)})`, 'mal');
     p.pagos = pagos; p.metodo = pagos[0].metodo;
   }
-  await F.nuevaOp('venta', p);
+  const tel = normTel($('#ctel') ? $('#ctel').value : ''); if (tel.length >= 11) p.tel = tel;
+  const op = await F.nuevaOp('venta', p);
   S.cart = []; limpiarMay(); await F.guardarCart(); cerrar(); barraCarrito(); render();
-  aviso('✔ Venta guardada · ' + mon(tot), 'ok');
+  if (p.tel) ticketFormulario(op.u, '✔ Venta guardada · ' + mon(tot)); else aviso('✔ Venta guardada · ' + mon(tot), 'ok');
 }
 function fiarDesdeCarrito() {
   hoja(tituloHoja('Anotar como fiado') + `<div class="grande" style="text-align:center">${mon(totalCarrito())}</div>
@@ -464,7 +474,7 @@ async function fiarOk() {
 function rProductos() {
   if (!S.snap) { $('#main').innerHTML = sinCatalogo(); return; }
   $('#main').innerHTML = `<div class="buscar"><input id="pq" type="search" autocomplete="off" placeholder="Buscar producto…" value="${esc(ui.pq)}">
-    <button class="btn" data-act="pnuevo">＋ Nuevo</button></div><div id="plista"></div>`;
+    <button class="btn sec" data-act="masivo" aria-label="Editar varios">✏️ Varios</button><button class="btn" data-act="pnuevo">＋ Nuevo</button></div><div id="plista"></div>`;
   pintarProductos();
 }
 function pintarProductos() {
@@ -531,21 +541,6 @@ function resumenItems(p) {
   (p.items || []).filter(i => i.cb == null).forEach(i => partes.push(`${i.c}× ${i.n}`));
   return partes.join(', ');
 }
-function rVentas() {
-  if (!S.snap) { $('#main').innerHTML = sinCatalogo(); return; }
-  const D = S.derivado; const lim = F.fechaHace(3);
-  const l = [...D.ventas.values()].filter(o => o.d === S.cfg.eq && o.ts.slice(0, 10) >= lim).sort((a, b) => a.ts < b.ts ? 1 : -1);
-  let dia = '';
-  $('#main').innerHTML = `<div class="nota" style="margin:2px 4px 6px">Ventas hechas con este celular (${esc(S.cfg.eq)}), últimos 3 días.</div>` + (l.length ? l.map(o => {
-    let h = ''; const d = o.ts.slice(0, 10); if (d !== dia) { dia = d; h = `<div class="nota" style="margin:12px 4px 4px;font-weight:700">${d === hoyStr() ? 'Hoy' : d}</div>`; }
-    const anu = D.anuladas.has(o.u); const fi = o.k === 'fiado_nuevo';
-    return h + `<button class="fila" data-act="vdet" data-u="${esc(o.u)}" style="${anu ? 'opacity:.55' : ''}">
-      <div class="nom"><b style="${anu ? 'text-decoration:line-through' : ''}">${esc(resumenItems(o.p) || 'Venta')}</b>
-      <small>${o.ts.slice(11, 16)} · ${esc(o.d)} · ${fi ? '📒 Fiado ' + esc(o.p.cliente) : esc(cap(o.p.metodo || 'EFECTIVO'))}</small></div>
-      <div style="text-align:right"><div class="pre">${mon(o.p.total)}</div>${anu ? '<span class="tag mal">Anulada</span>' : o.seq == null ? '<span class="tag pend">Por subir</span>' : '<span class="tag ok">Enviada</span>'}</div></button>`;
-  }).join('') : '<div class="vacio">Todavía no hay ventas en los últimos días.</div>');
-  $('#barraCarrito').hidden = true;
-}
 function detalleVenta(u) {
   const o = S.ops.get(u); if (!o) return; const anu = S.derivado.anuladas.has(u); const fi = o.k === 'fiado_nuevo';
   hoja(tituloHoja(fi ? 'Fiado' : 'Venta') + `<p class="nota">${esc(o.ts)} · ${esc(o.d)}</p>` +
@@ -556,7 +551,8 @@ function detalleVenta(u) {
     <p class="nota">${fi ? 'Cliente: ' + esc(o.p.cliente) + (o.p.pagado ? ' · Seña: ' + mon(o.p.pagado) : '') : 'Pago: ' + (o.p.pagos ? o.p.pagos.map(x => esc(cap(x.metodo)) + ' ' + mon(x.monto)).join(' + ') : esc(cap(o.p.metodo || '')))}
     ${o.seq == null ? '<br>⏳ Todavía no se subió a la nube.' : '<br>✔ Ya está en la nube.'}</p>` +
     (anu ? '<span class="tag mal">Anulada</span>' : fi ? '<p class="nota">Los fiados se anulan desde la notebook.</p>' :
-      `<button class="btn mal ancho" data-act="anular" data-u="${esc(u)}">Anular esta venta</button>`));
+      `<button class="btn mal ancho" data-act="anular" data-u="${esc(u)}">Anular esta venta</button>`) +
+    (anu ? '' : `<button class="btn sec ancho" style="margin-top:8px" data-act="tkform" data-u="${esc(u)}">📲 Enviar ticket por WhatsApp</button>`));
 }
 function pedirAnulacion(u) {
   hoja(tituloHoja('Anular venta') + `<p>Se devuelve el stock y la venta queda anulada en la notebook.</p><label class="campo">Motivo</label>
@@ -569,28 +565,404 @@ async function anularOk(u) {
 }
 
 /* ===== FIADOS ===== */
+/* ═══════════════ v1.0.26 ═══════════════
+   Fotos de variantes · fiados (pagados/impagos, productos elegidos, sumar productos) · contactos ·
+   ticket por WhatsApp · combo rápido · edición masiva · ventas de la notebook · IAFEF · apariencia */
+
+/* ---- teléfonos (misma regla que la notebook) ---- */
+function sinQuince(d) { for (const n of [2, 3, 4]) if (d.slice(n, n + 2) === '15') return d.slice(0, n) + d.slice(n + 2); return d; }
+function normTel(raw) {
+  let d = String(raw || '').replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+  else if (d.length === 13 && d.startsWith('0')) d = sinQuince(d.slice(1));
+  else if (d.length === 12 && !d.startsWith('54')) d = sinQuince(d);
+  if (d.length === 10) d = '549' + d;
+  else if (d.length === 12 && d.startsWith('54') && !d.startsWith('549')) d = '549' + d.slice(2);
+  return d;
+}
+function fmtTel(t) { const d = String(t || '').replace(/\D/g, ''); return d.startsWith('549') ? '+54 9 ' + d.slice(3) : (d ? '+' + d : ''); }
+function abrirWpp(tel, texto) {
+  const n = normTel(tel); if (n.length < 10) return aviso('El número parece incompleto (código de área + número)', 'mal');
+  window.open('https://wa.me/' + n + (texto ? '?text=' + encodeURIComponent(texto) : ''), '_blank');
+}
+
+/* ---- fotos de variantes ---- */
+function fotoVar(v) {
+  const t = v && v[2]; if (!t) return '';
+  return /^https:\/\//i.test(t) ? fotoMini(t) : ((F.fotos && F.fotos[t]) || '');
+}
+function fotoVarGrande(v) { const t = v && v[2]; return t && /^https:\/\//i.test(t) ? fotoSegura(t) : fotoVar(v); }
+function filaVariante(p, v, act, zoom) {
+  const im = fotoVar(v), q = v[1];
+  return `<button class="fila" data-act="${act}" data-k="${esc(p.key)}" data-v="${esc(v[0])}">${im ? `<img class="mini" src="${esc(im)}" ${zoom ? `data-act="vfoto" data-k="${esc(p.key)}" data-v="${esc(v[0])}"` : ''} loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'">` : ''}
+    <div class="nom"><b>${esc(v[0])}</b></div><span class="stock ${q <= 0 ? 'cero' : q <= 2 ? 'bajo' : ''}">${q <= 0 ? 'Sin stock' : q + ' u.'}</span></button>`;
+}
+function verFotoVariante(key, nombre) {
+  const p = S.derivado.P.get(key); if (!p) return; const v = (p.vs || []).find(x => x[0] === nombre); if (!v) return;
+  const g = fotoVarGrande(v); if (!g) return;
+  hoja(tituloHoja(p.n + ' · ' + v[0]) + `<img class="foto-grande" src="${esc(g)}" referrerpolicy="no-referrer" alt="">` +
+    `<div class="dos" style="margin-top:10px"><button class="btn sec" data-act="cerrar">Cerrar</button><button class="btn" data-act="addv" data-k="${esc(key)}" data-v="${esc(nombre)}">＋ Agregar al carrito</button></div>`);
+}
+
+/* ---- FIADOS ---- */
+F.fiadosTodos = () => S.derivado ? [...S.derivado.Fi.values()] : [];
+const saldoF = f => r2(f.t - f.p);
 function rFiados() {
   if (!S.snap) { $('#main').innerHTML = sinCatalogo(); return; }
-  $('#main').innerHTML = `<div class="buscar"><input id="fq" type="search" autocomplete="off" placeholder="Buscar cliente…" value="${esc(ui.fq)}"></div><div id="flista"></div>`;
+  const todos = F.fiadosTodos(), nImp = todos.filter(f => saldoF(f) > 0.009).length, nPag = todos.length - nImp;
+  $('#main').innerHTML = `<div class="buscar"><input id="fq" type="search" autocomplete="off" placeholder="Buscar cliente…" value="${esc(ui.fq)}"></div>
+    <div class="chips" id="fchips">${[['imp', 'Impagos', nImp], ['pag', 'Pagados', nPag], ['todos', 'Todos', todos.length]].map(([k, t, n]) =>
+      `<button class="chip ${ui.fFiltro === k ? 'on' : ''}" data-act="ffiltro" data-v="${k}">${t} <b>${n}</b></button>`).join('')}</div>
+    <div id="flista"></div>`;
   pintarFiados(); $('#barraCarrito').hidden = true;
 }
 function pintarFiados() {
-  const ws = norm(ui.fq); const l = F.fiadosAbiertos().filter(f => norm(f.c).includes(ws)).sort((a, b) => norm(a.c) < norm(b.c) ? -1 : 1);
-  $('#flista').innerHTML = l.length ? l.map(f => `<button class="fila" data-act="fdet" data-k="${esc(f.key)}"><div class="nom"><b>${esc(f.c)}</b><small>Total ${mon(f.t)} · pagó ${mon(f.p)}</small></div>
-    <div style="text-align:right"><div class="pre">${mon(f.t - f.p)}</div><small class="nota">debe</small></div></button>`).join('') : '<div class="vacio">No hay fiados pendientes.</div>';
+  const ws = norm(ui.fq);
+  const l = F.fiadosTodos().filter(f => norm(f.c).includes(ws) && (ui.fFiltro === 'todos' || (ui.fFiltro === 'pag') === (saldoF(f) <= 0.009)))
+    .sort((a, b) => ui.fFiltro === 'pag' ? ((b.f || '') < (a.f || '') ? -1 : 1) : (norm(a.c) < norm(b.c) ? -1 : 1));
+  $('#flista').innerHTML = l.length ? l.map(f => {
+    const s = saldoF(f), pago = s <= 0.009, parcial = !pago && f.p > 0.009;
+    return `<button class="fila" data-act="fdet" data-k="${esc(f.key)}"><div class="nom"><b>${esc(f.c)} ${pago ? '<span class="tag ok">Pagado</span>' : parcial ? '<span class="tag pend">Parcial</span>' : ''}</b><small>Total ${mon(f.t)} · pagó ${mon(f.p)}${f.f ? ' · ' + esc(f.f.slice(8, 10) + '/' + f.f.slice(5, 7)) : ''}</small></div>
+    <div style="text-align:right">${pago ? '<div class="pre" style="color:var(--ok)">✔</div>' : `<div class="pre">${mon(s)}</div><small class="nota">debe</small>`}</div></button>`;
+  }).join('') : `<div class="vacio">${ui.fFiltro === 'pag' ? 'No hay fiados pagados en los últimos días.' : ui.fFiltro === 'imp' ? 'No hay fiados pendientes. 👍' : 'No hay fiados.'}</div>`;
 }
 function detalleFiado(key) {
-  const f = S.derivado.Fi.get(key); if (!f) return; const saldo = r2(f.t - f.p);
-  hoja(tituloHoja(f.c) + `<div class="kv"><span>Total</span><b>${mon(f.t)}</b></div><div class="kv"><span>Pagó</span><b>${mon(f.p)}</b></div><div class="kv"><span>Debe</span><b>${mon(saldo)}</b></div>
+  const f = S.derivado.Fi.get(key); if (!f) return; const saldo = saldoF(f);
+  const pd = new Set(f.pd || []);
+  const its = (f.it || []).map(x => ({ id: x[0], n: x[1], c: x[2], sub: x[3], pago: x[0] != null && pd.has(x[0]), local: x[0] == null }));
+  ui.fsel = new Set();
+  const filas = its.length ? `<label class="campo">Productos${saldo > 0.009 ? ' (tildá los que paga ahora)' : ''}</label>` + its.map((x, i) =>
+    `<label class="lin" style="gap:10px;${x.pago ? 'opacity:.6' : ''}">${x.pago || x.local || saldo <= 0.009 ? '<span style="width:20px">' + (x.pago ? '✔' : '·') + '</span>' : `<input type="checkbox" data-fi="${x.id}" data-sub="${x.sub}">`}
+      <span class="nom"><b>${x.c}× ${esc(x.n)}</b><small>${x.pago ? 'pagado' : x.local ? 'recién sumado: se podrá tildar al sincronizar' : 'debe'}</small></span><b>${mon(x.sub)}</b></label>`).join('') : '';
+  hoja(tituloHoja(f.c) + `<div class="kv"><span>Total</span><b>${mon(f.t)}</b></div><div class="kv"><span>Pagó</span><b>${mon(f.p)}</b></div><div class="kv"><span>Debe</span><b>${mon(saldo)}</b></div>` + filas +
+    (saldo > 0.009 ? `<div id="fselbox" class="nota" style="margin:6px 0" hidden></div>
     <label class="campo">Cobrar ahora</label><input id="fm" class="entrada" inputmode="decimal" value="${saldo}">
     <label class="campo">Medio</label><select id="fmed" class="entrada">${['Efectivo', 'Transferencia', 'Débito'].map(m => `<option>${m}</option>`).join('')}</select>
-    <button class="btn ok ancho" style="margin-top:14px" data-act="fpago" data-k="${esc(key)}">Registrar cobro</button>`);
+    <button class="btn ok ancho" style="margin-top:14px" data-act="fpago" data-k="${esc(key)}">Registrar cobro</button>
+    <button class="btn sec ancho" style="margin-top:8px" data-act="fadd" data-k="${esc(key)}">➕ Sumar productos a este fiado</button>` : '') +
+    `<button class="btn sec ancho" style="margin-top:8px" data-act="fwpp" data-k="${esc(key)}">💬 Avisar por WhatsApp</button>`);
+}
+function fiadoSeleccion() {                         // actualiza el monto según los productos tildados
+  const cbs = [...document.querySelectorAll('#hoja input[data-fi]')]; if (!cbs.length) return;
+  const marc = cbs.filter(c => c.checked); const suma = r2(marc.reduce((a, c) => a + (parseFloat(c.dataset.sub) || 0), 0));
+  const box = $('#fselbox'); if (!box) return;
+  if (marc.length) { box.hidden = false; box.innerHTML = `Tildaste <b>${marc.length}</b> producto${marc.length > 1 ? 's' : ''}: <b>${mon(suma)}</b> — el resto queda impago.`; $('#fm').value = suma; }
+  else { box.hidden = true; const f = S.derivado.Fi.get($('#hoja [data-act="fpago"]').dataset.k); if (f) $('#fm').value = saldoF(f); }
 }
 async function registrarCobro(key) {
-  const f = S.derivado.Fi.get(key); const saldo = r2(f.t - f.p); const m = r2(parseFloat(String($('#fm').value).replace(',', '.')) || 0);
+  const f = S.derivado.Fi.get(key); const saldo = saldoF(f); const m = r2(parseFloat(String($('#fm').value).replace(',', '.')) || 0);
   if (!(m > 0) || m > saldo + 0.01) return aviso('El monto tiene que estar entre 0 y ' + mon(saldo), 'mal');
-  const p = { monto: m, metodo: $('#fmed').value }; if (key.startsWith('i:')) p.id = +key.slice(2); else p.ref = key.slice(2);
+  const det = [...document.querySelectorAll('#hoja input[data-fi]:checked')].map(c => +c.dataset.fi);
+  const p = { monto: m, metodo: $('#fmed').value }; if (det.length) p.det = det; if (key.startsWith('i:')) p.id = +key.slice(2); else p.ref = key.slice(2);
   await F.nuevaOp('fiado_pago', p); cerrar(); render(); aviso('✔ Cobro registrado', 'ok');
+}
+function fiadoWpp(key) {
+  const f = S.derivado.Fi.get(key); if (!f) return; const s = saldoF(f);
+  const ct = [...S.derivado.CT.values()].find(c => norm(c[1]) === norm(f.c));
+  const neg = (S.snap.neg && S.snap.neg.nombre) || '';
+  const txt = `Hola ${f.c}! 👋 Te escribimos de ${neg}. Tu saldo pendiente es ${mon(s)}. ¡Gracias!` + ticketPie();
+  if (ct) return abrirWpp(ct[2], txt);
+  hoja(tituloHoja('Avisar a ' + f.c) + `<label class="campo">WhatsApp de ${esc(f.c)}</label><input id="wtel" class="entrada" inputmode="tel" placeholder="Código de área + número">
+    <button class="btn ok ancho" style="margin-top:12px" data-act="wsend" data-t="${esc(txt)}">💬 Abrir WhatsApp</button>`);
+}
+/* sumar productos a un fiado */
+function abrirFiadoAgregar(key, conservar) {
+  const f = S.derivado.Fi.get(key); if (!f) return;
+  ui.fa = conservar && ui.fa && ui.fa.key === key ? ui.fa : { key, items: [] };
+  hoja(tituloHoja('➕ Sumar a ' + f.c) + `<p class="nota">Lo que sumes se descuenta del stock y queda <b>sin pagar</b>.</p>
+    <input id="faq" type="search" class="entrada" autocomplete="off" placeholder="Buscar producto o código…">
+    <div id="fares"></div><div class="dos" style="margin-top:6px"><button class="btn sec chico" data-act="faman">✍ Algo que no está cargado</button></div>
+    <div id="falista"></div><div id="fatot" class="total-g" style="font-size:17px"></div>
+    <button class="btn ok ancho" style="margin-top:10px" data-act="faok">Sumar al fiado</button>`, () => { ui.fa = null; });
+  faPintar();
+}
+function faBuscar() {
+  const q = $('#faq').value; const box = $('#fares'); if (!q.trim()) { box.innerHTML = ''; return; }
+  const l = filtrarProductos(q, '').filter(p => !p.mv).slice(0, 6);
+  box.innerHTML = l.length ? l.map(p => `<button class="fila" data-act="faadd" data-k="${esc(p.key)}"><div class="nom"><b>${esc(p.n)}</b><small>${esc(p.c)}</small></div><div class="pre">${mon(F.precioOferta(p))}</div></button>`).join('') : '<div class="nota" style="padding:6px">Sin resultados</div>';
+}
+function faAgregar(key, variante) {
+  const p = S.derivado.P.get(key); if (!p) return;
+  if (p.vs && p.vs.length && variante == null) { $('#fares').innerHTML = `<div class="nota">${esc(p.n)}: elegí la variante</div>` + p.vs.map(v => filaVariante(p, v, 'faaddv')).join(''); return; }
+  const lid = key + (variante ? '|' + variante : ''); const ex = ui.fa.items.find(i => i.lid === lid);
+  if (ex) ex.c++; else ui.fa.items.push({ lid, k: key, n: variante ? `${p.n} - ${variante}` : p.n, c: 1, pr: F.precioOferta(p) });
+  $('#faq').value = ''; $('#fares').innerHTML = ''; faPintar();
+}
+function faPintar() {
+  const l = $('#falista'); if (!l) return;
+  l.innerHTML = ui.fa.items.length ? ui.fa.items.map((i, k) => `<div class="lin"><div class="nom"><b>${esc(i.n)}${i.libre ? ' <span class="tag">a mano</span>' : ''}</b><small>${mon(i.pr)} c/u</small></div>
+    <div class="cant"><button data-act="famenos" data-i="${k}">−</button><span>${i.c}</span><button data-act="famas" data-i="${k}">+</button></div><b style="min-width:64px;text-align:right">${mon(i.pr * i.c)}</b></div>`).join('')
+    : '<div class="vacio" style="padding:12px">Todavía no sumaste nada</div>';
+  const t = r2(ui.fa.items.reduce((a, i) => a + i.pr * i.c, 0)); $('#fatot').innerHTML = ui.fa.items.length ? `<span>Se suman</span><span>${mon(t)}</span>` : '';
+}
+function faManual() {
+  hoja(tituloHoja('Algo que no está cargado') + `<label class="campo">Descripción</label><input id="fmn" class="entrada" maxlength="80" placeholder="Ej: Bolsa de regalo">
+    <div class="dos"><div><label class="campo">Precio</label><input id="fmp" class="entrada" inputmode="decimal" placeholder="0"></div><div><label class="campo">Cantidad</label><input id="fmc" class="entrada" inputmode="numeric" value="1"></div></div>
+    <button class="btn ancho" style="margin-top:12px" data-act="famanok" data-k="${esc(ui.fa.key)}">Agregar</button>`);
+}
+async function faGuardar() {
+  if (!ui.fa || !ui.fa.items.length) return aviso('Sumá al menos un producto', 'mal');
+  const f = S.derivado.Fi.get(ui.fa.key); const p = { items: ui.fa.items.map(i => lineaOp({ k: i.k, n: i.n, c: i.c, libre: i.libre }, i.pr)) };
+  if (ui.fa.key.startsWith('i:')) p.id = +ui.fa.key.slice(2); else p.ref = ui.fa.key.slice(2);
+  await F.nuevaOp('fiado_items', p); const n = ui.fa.items.length; ui.fa = null; cerrar(); render(); aviso(`✔ ${n} producto${n > 1 ? 's' : ''} sumado${n > 1 ? 's' : ''} al fiado de ${f ? f.c : ''}`, 'ok');
+}
+
+/* ---- CONTACTOS ---- */
+F.contactos = () => S.derivado ? [...S.derivado.CT.values()].sort((a, b) => norm(a[1]) < norm(b[1]) ? -1 : 1) : [];
+function abrirContactos() {
+  hoja(tituloHoja('👥 Contactos de WhatsApp') + `<p class="nota">Se guardan en la notebook (los mismos de la ventana de WhatsApp) para armar grupos más adelante.</p>
+    <div class="dos"><input id="ctq" type="search" class="entrada" autocomplete="off" placeholder="Buscar nombre o número…"><button class="btn" style="flex:none" data-act="ctnuevo">＋ Nuevo</button></div>
+    <div id="ctlista" style="margin-top:8px"></div>`);
+  ctPintar();
+}
+function ctPintar() {
+  const ws = norm($('#ctq') ? $('#ctq').value : '').split(/\s+/).filter(Boolean); const l = F.contactos().filter(c => ws.every(w => norm(c[1] + ' ' + c[2] + ' ' + c[3]).includes(w)));
+  $('#ctlista').innerHTML = l.length ? l.slice(0, 120).map(c => `<div class="lin"><div class="nom"><b>${esc(c[1])}</b><small>${esc(fmtTel(c[2]))}${c[3] ? ' · ' + esc(c[3]) : ''}</small></div>
+    <button class="btn sec chico" data-act="ctwpp" data-t="${esc(c[2])}">💬</button></div>`).join('') + (l.length > 120 ? '<p class="nota">Escribí para filtrar.</p>' : '') : '<div class="vacio">Todavía no hay contactos.</div>';
+}
+function ctForm(pre) {
+  pre = pre || {};
+  hoja(tituloHoja('Nuevo contacto') + `<label class="campo">Nombre *</label><input id="ctn" class="entrada" maxlength="80" value="${esc(pre.n || '')}" placeholder="Nombre y apellido">
+    <label class="campo">WhatsApp *</label><input id="ctt" class="entrada" inputmode="tel" value="${esc(pre.t || '')}" placeholder="Código de área + número, sin 0 ni 15">
+    <label class="campo">Nota (opcional)</label><input id="ctd" class="entrada" maxlength="120" placeholder="Ej: clienta de Natura">
+    <button class="btn ancho" style="margin-top:14px" data-act="ctok">Guardar contacto</button>
+    <button class="btn sec ancho" style="margin-top:8px" data-act="contactos">← Volver a la lista</button>`);
+}
+async function ctGuardar() {
+  const n = $('#ctn').value.trim(), t = $('#ctt').value.trim(), d = $('#ctd').value.trim();
+  if (!n) return aviso('Poné el nombre', 'mal'); const num = normTel(t); if (num.length < 11) return aviso('El número parece incompleto: código de área + número', 'mal');
+  await F.nuevaOp('contacto', { nombre: n, telefono: num, descripcion: d }); abrirContactos(); aviso('✔ Contacto guardado: ' + n, 'ok');
+}
+
+/* ---- TICKET POR WHATSAPP ---- */
+function ticketCfg() {
+  const neg = (S.snap && S.snap.neg) || {}; const c = S.tk || {};
+  return { ig: (c.ig != null ? c.ig : neg.ig) || '', tel: (c.tel != null ? c.tel : neg.tel) || '', msg: (c.msg != null ? c.msg : neg.msg) || '' };
+}
+function ticketPie() {
+  const c = ticketCfg(); let t = '';
+  if (c.msg) t += '\n\n' + c.msg;
+  if (c.ig) t += '\n📸 Instagram: @' + String(c.ig).replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/$/, '');
+  if (c.tel) t += '\n📱 WhatsApp: ' + (fmtTel(normTel(c.tel)) || c.tel);
+  return t;
+}
+function ticketTexto(o) {
+  const neg = (S.snap && S.snap.neg && S.snap.neg.nombre) || ''; const p = o.p || {}; const L = [];
+  L.push(`🧾 *${neg || 'Tu compra'}*`, '¡Gracias por tu compra! 💕', o.ts.slice(8, 10) + '/' + o.ts.slice(5, 7) + '/' + o.ts.slice(0, 4) + ' ' + o.ts.slice(11, 16), '');
+  (p.combos || []).forEach((n, k) => { const its = (p.items || []).filter(i => i.cb === k); L.push(`🎁 ${n || 'Combo'} — ${mon(its.reduce((s, i) => s + i.pr * i.c, 0))}`); its.forEach(i => L.push(`   • ${i.c}× ${i.n}`)); });
+  (p.items || []).filter(i => i.cb == null).forEach(i => L.push(`${i.c}× ${i.n} — ${mon(i.pr * i.c)}`));
+  L.push('', `*Total: ${mon(p.total)}*`);
+  if (o.k === 'fiado_nuevo') L.push(p.pagado ? `Entregó: ${mon(p.pagado)} · Saldo: ${mon(p.total - p.pagado)}` : `Queda a cuenta: ${mon(p.total)}`);
+  else L.push('Pago: ' + (p.pagos ? p.pagos.map(x => cap(x.metodo) + ' ' + mon(x.monto)).join(' + ') : cap(p.metodo || 'EFECTIVO')));
+  return L.join('\n') + ticketPie();
+}
+function ticketFormulario(u, titulo) {
+  const o = S.ops.get(u); if (!o) return;
+  const nom = o.p.cliente && o.p.cliente !== 'Mostrador' ? o.p.cliente : '';
+  hoja(tituloHoja(titulo || '📲 Enviar ticket') + `<label class="campo">WhatsApp del cliente</label><input id="wtel" class="entrada" inputmode="tel" list="ctsug" placeholder="Código de área + número, sin 0 ni 15" value="${esc(o.p.tel || '')}">
+    <datalist id="ctsug">${F.contactos().slice(0, 300).map(c => `<option value="${esc(c[2])}">${esc(c[1])}</option>`).join('')}</datalist>
+    ${nom ? `<label class="campo" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="wgc" checked> Guardar a ${esc(nom)} en contactos</label>` : ''}
+    <button class="btn ok ancho" style="margin-top:12px;padding:15px;font-size:17px" data-act="tkenviar" data-u="${esc(u)}">📲 Enviar ticket por WhatsApp</button>
+    <button class="btn sec ancho" style="margin-top:8px" data-act="cerrar">Ahora no</button>`);
+}
+async function ticketEnviar(u) {
+  const o = S.ops.get(u); if (!o) return; const tel = $('#wtel') ? $('#wtel').value.trim() : '';
+  const num = normTel(tel); if (num.length < 11) return aviso('Falta el número de WhatsApp (código de área + número)', 'mal');
+  if ($('#wgc') && $('#wgc').checked && o.p.cliente && o.p.cliente !== 'Mostrador' && !S.derivado.CT.has(num))
+    await F.nuevaOp('contacto', { nombre: o.p.cliente, telefono: num, descripcion: 'Cliente (venta del celu)' });
+  abrirWpp(num, ticketTexto(o));
+}
+function ticketAjustes() {
+  const c = ticketCfg();
+  return `<div class="tarjeta"><h3>📲 Ticket por WhatsApp</h3><p class="nota">Lo que se agrega al final del ticket que le mandás al cliente.</p>
+    <label class="campo">Instagram (sin @)</label><input id="tig" class="entrada" maxlength="60" value="${esc(c.ig)}" placeholder="auradeflor.cdia">
+    <label class="campo">WhatsApp del negocio</label><input id="ttel" class="entrada" inputmode="tel" maxlength="30" value="${esc(c.tel)}" placeholder="Para que el cliente te escriba">
+    <label class="campo">Mensaje final</label><input id="tmsg" class="entrada" maxlength="120" value="${esc(c.msg)}" placeholder="¡Que disfrutes tu compra!">
+    <button class="btn sec ancho" style="margin-top:10px" data-act="tkguardar">Guardar</button></div>`;
+}
+
+/* ---- COMBO RÁPIDO ---- */
+function comboDesdeCarrito() {
+  const lin = S.cart.filter(x => !x.combo && !x.libre);
+  const libres = S.cart.filter(x => !x.combo && x.libre);
+  const all = [...lin, ...libres]; if (!all.length) return aviso('Agregá productos al carrito primero', 'mal');
+  const items = all.map(x => { const pr = S.derivado.P.get(x.k); return { lid: x.lid, k: x.k, n: x.n, c: x.c, lista: precioLinea(x), co: (pr && pr.co) || 0, libre: !!x.libre }; });
+  const c = Object.assign(cbVacio(), { items, deCarrito: all.map(x => x.lid) });
+  abrirCombo(c);
+}
+function cbManualOkNuevo() {
+  const n = $('#cbmn').value.trim() || 'Producto a mano'; const p = parseFloat(String($('#cbmp').value).replace(',', '.')); if (!(p > 0)) return aviso('Poné el precio', 'mal');
+  const c = Math.max(1, parseInt($('#cbmq').value, 10) || 1), co = parseFloat(String($('#cbmc').value).replace(',', '.')) || 0;
+  const crear = $('#cbmg') && $('#cbmg').checked;
+  if (crear) {                                       // además se crea como producto en el sistema
+    const ref = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+    F.nuevaOp('prod_nuevo', { ref, nombre: n, precio: r2(p), costo: co, stock: c, categoria: 'GENERAL', codigo: '', variantes: [] });
+    ui.combo.items.push({ lid: 'r:' + ref, k: 'r:' + ref, n, c, lista: r2(p), co });
+  } else ui.combo.items.push({ lid: 'L' + Date.now(), k: null, n, c, lista: r2(p), co, libre: true });
+  cbLeerCampos(); abrirCombo(ui.combo);
+}
+
+/* ---- EDICIÓN MASIVA ---- */
+const MAS_VACIO = () => ({ q: '', cat: '', sel: new Set(), pm: '', pv: '', cm: '', cv: '', sm: '', sv: '', cn: '', red: '0', prev: null });
+function abrirMasivo(keep) {
+  if (!keep) ui.mas = MAS_VACIO();
+  const m = ui.mas;
+  hoja(tituloHoja('✏️ Editar varios productos') + `<p class="nota">Elegí los productos (ej.: todos los «Textil»), decí qué cambiar y mirá los cambios antes de guardar.</p>
+    <input id="masq" type="search" class="entrada" autocomplete="off" placeholder="Buscar…" value="${esc(m.q)}">
+    <div class="chips" style="margin-top:6px"><button class="chip ${!m.cat ? 'on' : ''}" data-act="mascat" data-v="">Todas</button>${categorias().map(c => `<button class="chip ${m.cat === c ? 'on' : ''}" data-act="mascat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    <div class="dos"><button class="btn sec chico" data-act="massel">Marcar los que se ven</button><button class="btn sec chico" data-act="masnada">Desmarcar todos</button></div>
+    <div id="masn" class="nota" style="margin:6px 0"></div><div id="maslista" style="max-height:34vh;overflow:auto"></div>
+    <div class="tarjeta" style="margin-top:8px"><h3>Qué cambiar</h3>
+      ${['p', 'c', 's'].map(k => { const t = { p: 'Precio', c: 'Costo', s: 'Stock' }[k]; const opts = k === 's' ? [['fijo', 'Poner'], ['suma', 'Sumar/restar']] : [['fijo', 'Poner'], ['pct', 'Subir/bajar %'], ['suma', 'Sumar/restar $']];
+        return `<label class="campo">${t}</label><div class="dos"><select class="entrada" data-mas="${k}m"><option value="">No cambiar</option>${opts.map(([v, l]) => `<option value="${v}" ${m[k + 'm'] === v ? 'selected' : ''}>${l}</option>`).join('')}</select><input class="entrada" inputmode="decimal" data-mas="${k}v" value="${esc(m[k + 'v'])}" placeholder="Valor"></div>`; }).join('')}
+      <label class="campo">Categoría nueva</label><input class="entrada" data-mas="cn" maxlength="40" list="cats" value="${esc(m.cn)}" placeholder="No cambiar"><datalist id="cats">${categorias().map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+      <label class="campo">Redondear precios a</label><select class="entrada" data-mas="red">${[['0', 'Sin redondeo'], ['1', '$1'], ['10', '$10'], ['50', '$50'], ['100', '$100']].map(([v, l]) => `<option value="${v}" ${m.red === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div id="masprev"></div>
+    <button class="btn sec ancho" data-act="masver">👁 Ver cambios</button>
+    <button class="btn ok ancho" style="margin-top:8px" data-act="masok" ${m.prev && m.prev.filas.length && !m.prev.errores.length ? '' : 'disabled'}>Aplicar a ${m.prev ? m.prev.filas.length : 0} productos</button>`);
+  masPintar(); if (m.prev) masPrev();
+}
+function masFiltrados() { const m = ui.mas; return filtrarProductos(m.q, m.cat); }
+function masPintar() {
+  const m = ui.mas, l = masFiltrados();
+  $('#maslista').innerHTML = l.slice(0, 150).map(p => `<label class="lin" style="gap:10px"><input type="checkbox" data-masp="${esc(p.key)}" ${m.sel.has(p.key) ? 'checked' : ''}><span class="nom"><b>${esc(p.n)}</b><small>${esc(p.c)} · stock ${p.s}</small></span><b>${mon(p.p)}</b></label>`).join('') + (l.length > 150 ? '<p class="nota">Mostrando 150. Escribí para filtrar.</p>' : '') || '<div class="vacio">Sin resultados</div>';
+  $('#masn').textContent = `${m.sel.size} seleccionado${m.sel.size === 1 ? '' : 's'} · ${l.length} a la vista`;
+}
+function masLeer() {
+  const m = ui.mas, r = { redondeo: parseFloat(m.red) || 0 };
+  for (const [k, c] of [['p', 'precio'], ['c', 'costo'], ['s', 'stock']]) if (m[k + 'm']) { const v = parseFloat(String(m[k + 'v']).replace(',', '.')); if (isNaN(v)) return { error: 'Poné el valor de ' + c }; r[c] = { modo: m[k + 'm'], valor: v }; }
+  if (m.cn.trim()) r.categoria = m.cn.trim();
+  if (!m.sel.size) return { error: 'Marcá al menos un producto' };
+  if (!r.precio && !r.costo && !r.stock && !r.categoria) return { error: 'Elegí qué querés cambiar' };
+  return { r };
+}
+function masVer() {
+  const x = masLeer(); if (x.error) { ui.mas.prev = null; masPintar(); return aviso(x.error, 'mal'); }
+  const prods = [...ui.mas.sel].map(k => S.derivado.P.get(k)).filter(Boolean);
+  const res = F.calcMasivo(prods, x.r); if (res.error) return aviso(res.error, 'mal');
+  ui.mas.prev = res; const sc = $('#hoja').scrollTop; abrirMasivo(true); $('#hoja').scrollTop = sc;
+}
+function masPrev() {
+  const pv = ui.mas.prev; if (!pv) return;
+  const cel = (f, k, fm) => f[k] ? `<small>${fm(f[k][0])} → <b>${fm(f[k][1])}</b></small>` : '';
+  $('#masprev').innerHTML = `<div class="tarjeta"><h3>Así queda</h3>${pv.filas.slice(0, 40).map(f => `<div class="kv" style="display:block"><b>${esc(f.n)}</b><br>${cel(f, 'precio', mon)} ${cel(f, 'costo', mon)} ${cel(f, 'stock', x => x)} ${cel(f, 'categoria', x => esc(x || '—'))}${f.stockOmitido ? '<small class="nota"> (stock: tiene variantes, no se toca)</small>' : ''}</div>`).join('')}${pv.filas.length > 40 ? `<p class="nota">…y ${pv.filas.length - 40} más</p>` : ''}${pv.errores.length ? `<p class="aviso-caja">⚠ ${esc(pv.errores[0])}</p>` : ''}</div>`;
+}
+async function masAplicar() {
+  const x = masLeer(); if (x.error) return aviso(x.error, 'mal');
+  const prods = [...ui.mas.sel].map(k => ({ k })).map(o => o.k.startsWith('i:') ? { id: +o.k.slice(2) } : { ref: o.k.slice(2) });
+  if (!confirm('¿Aplicar los cambios a ' + prods.length + ' productos?')) return;
+  await F.nuevaOp('prod_masivo', Object.assign({ prods }, x.r)); ui.mas = null; cerrar(); render(); aviso('✔ ' + prods.length + ' productos actualizados', 'ok');
+}
+
+/* ---- VENTAS (celular + notebook) ---- */
+const ventasPC = () => ((S.snap && S.snap.vp) || []);
+function resumenDia() {
+  const hoy = hoyStr(); let n = 0, t = 0;
+  for (const o of S.derivado.ventas.values()) if (o.k === 'venta' && o.ts.slice(0, 10) === hoy && !S.derivado.anuladas.has(o.u)) { n++; t += o.p.total; }
+  for (const v of ventasPC()) if (v.t.slice(0, 10) === hoy && !v.a) { n++; t += v.n; }
+  return { n, t: r2(t) };
+}
+function rVentas() {
+  if (!S.snap) { $('#main').innerHTML = sinCatalogo(); return; }
+  const D = S.derivado; const lim = F.fechaHace(3);
+  const propias = [...D.ventas.values()].filter(o => o.d === S.cfg.eq && o.ts.slice(0, 10) >= lim).map(o => ({ ts: o.ts, o }));
+  const pc = ventasPC().map(v => ({ ts: v.t, v }));
+  let l = ui.vVista === 'cel' ? propias : ui.vVista === 'pc' ? pc : [...propias, ...pc];
+  l.sort((a, b) => a.ts < b.ts ? 1 : -1);
+  const rd = resumenDia(); let dia = '';
+  $('#main').innerHTML = `<div class="tarjeta" style="padding:10px 14px"><div class="kv"><span>Hoy (celular + notebook)</span><b>${rd.n} venta${rd.n === 1 ? '' : 's'} · ${mon(rd.t)}</b></div></div>
+    <div class="chips">${[['todas', 'Todas'], ['cel', '📱 Este celular'], ['pc', '🖥 Notebook']].map(([k, t]) => `<button class="chip ${ui.vVista === k ? 'on' : ''}" data-act="vvista" data-v="${k}">${t}</button>`).join('')}</div>` +
+    (l.length ? l.map(x => {
+      let h = ''; const d = x.ts.slice(0, 10); if (d !== dia) { dia = d; h = `<div class="nota" style="margin:12px 4px 4px;font-weight:700">${d === hoyStr() ? 'Hoy' : d}</div>`; }
+      if (x.v) { const v = x.v;
+        return h + `<button class="fila" data-act="vpc" data-i="${esc(v.i)}" style="${v.a ? 'opacity:.55' : ''}"><div class="nom"><b style="${v.a ? 'text-decoration:line-through' : ''}">${esc(v.s || 'Venta')}</b><small>${v.t.slice(11, 16)} · 🖥 ${esc(v.u || 'Notebook')} · ${esc(cap(v.m || 'EFECTIVO'))}</small></div>
+        <div style="text-align:right"><div class="pre">${mon(v.n)}</div>${v.a ? '<span class="tag mal">Anulada</span>' : '<span class="tag">Notebook</span>'}</div></button>`; }
+      const o = x.o, anu = D.anuladas.has(o.u), fi = o.k === 'fiado_nuevo';
+      return h + `<button class="fila" data-act="vdet" data-u="${esc(o.u)}" style="${anu ? 'opacity:.55' : ''}"><div class="nom"><b style="${anu ? 'text-decoration:line-through' : ''}">${esc(resumenItems(o.p) || 'Venta')}</b>
+      <small>${o.ts.slice(11, 16)} · 📱 ${esc(o.d)} · ${fi ? '📒 Fiado ' + esc(o.p.cliente) : esc(cap(o.p.metodo || 'EFECTIVO'))}</small></div>
+      <div style="text-align:right"><div class="pre">${mon(o.p.total)}</div>${anu ? '<span class="tag mal">Anulada</span>' : o.seq == null ? '<span class="tag pend">Por subir</span>' : '<span class="tag ok">Enviada</span>'}</div></button>`;
+    }).join('') : '<div class="vacio">Todavía no hay ventas en los últimos días.</div>');
+  $('#barraCarrito').hidden = true;
+}
+function detalleVentaPC(id) {
+  const v = ventasPC().find(x => String(x.i) === String(id)); if (!v) return;
+  hoja(tituloHoja('Venta de la notebook') + `<p class="nota">${esc(v.t)} · ${esc(v.u || '')}</p><div class="kv"><span>${esc(v.s || '')}</span><b>${mon(v.n)}</b></div>
+    <p class="nota">Pago: ${esc(cap(v.m || 'EFECTIVO'))}${v.c && v.c !== 'Mostrador' ? ' · Cliente: ' + esc(v.c) : ''}<br>Esta venta se hizo en la notebook: ${v.a ? 'está anulada. ' : ''}se anula desde allá.</p>
+    <button class="btn sec ancho" data-act="vpcwpp" data-i="${esc(v.i)}">📲 Enviar ticket por WhatsApp</button>`);
+}
+function ticketPC(id) {
+  const v = ventasPC().find(x => String(x.i) === String(id)); if (!v) return;
+  const o = { ts: v.t, k: 'venta', p: { total: v.n, metodo: v.m, items: String(v.s || '').split(', ').filter(Boolean).map(s => { const m = s.match(/^([\d.,]+)× (.*)$/); return { c: m ? m[1] : 1, n: m ? m[2] : s, pr: 0, cb: null }; }) } };
+  const L = []; const neg = (S.snap.neg && S.snap.neg.nombre) || '';
+  L.push(`🧾 *${neg || 'Tu compra'}*`, '¡Gracias por tu compra! 💕', v.t.slice(8, 10) + '/' + v.t.slice(5, 7) + '/' + v.t.slice(0, 4) + ' ' + v.t.slice(11, 16), '');
+  o.p.items.forEach(i => L.push(`${i.c}× ${i.n}`)); L.push('', `*Total: ${mon(v.n)}*`, 'Pago: ' + cap(v.m || 'EFECTIVO'));
+  hoja(tituloHoja('📲 Enviar ticket') + `<label class="campo">WhatsApp del cliente</label><input id="wtel" class="entrada" inputmode="tel" list="ctsug" placeholder="Código de área + número, sin 0 ni 15">
+    <datalist id="ctsug">${F.contactos().slice(0, 300).map(c => `<option value="${esc(c[2])}">${esc(c[1])}</option>`).join('')}</datalist>
+    <button class="btn ok ancho" style="margin-top:12px" data-act="wsend" data-t="${esc(L.join('\n') + ticketPie())}">📲 Abrir WhatsApp</button>`);
+}
+
+/* ---- APARIENCIA ---- */
+const UI_BASE = { modo: 'claro', color: '#2563eb', estilo: 'clasico', barra: 'abajo', letra: 'normal', fondo: 'liso', radio: 14, igual: false };
+const COLORES = ['#2563eb', '#e91e63', '#7c3aed', '#16a34a', '#ea580c', '#0d9488', '#dc2626', '#475569'];
+const FONDOS_UI = { liso: '', aurora: 'linear-gradient(135deg,#ddd6fe 0%,#fbcfe8 50%,#bae6fd 100%)', atardecer: 'linear-gradient(160deg,#fed7aa 0%,#fda4af 55%,#c4b5fd 100%)', oceano: 'linear-gradient(160deg,#bae6fd 0%,#93c5fd 55%,#a5b4fc 100%)', bosque: 'linear-gradient(160deg,#bbf7d0 0%,#a7f3d0 55%,#bae6fd 100%)' };
+const FONDOS_OSC = { liso: '', aurora: 'linear-gradient(135deg,#2e1065 0%,#4a044e 50%,#082f49 100%)', atardecer: 'linear-gradient(160deg,#431407 0%,#4c0519 55%,#2e1065 100%)', oceano: 'linear-gradient(160deg,#082f49 0%,#1e3a8a 55%,#312e81 100%)', bosque: 'linear-gradient(160deg,#052e16 0%,#064e3b 55%,#082f49 100%)' };
+function uiLeer() { try { return Object.assign({}, UI_BASE, JSON.parse(localStorage.getItem('fgm-ui') || '{}')); } catch (e) { return Object.assign({}, UI_BASE); } }
+function uiDeNotebook() {                           // diseño de la notebook traducido al celular
+  const u = (S.snap && S.snap.ui) || {}; const d = v => { v = String(v || ''); if (v[0] === '~') { try { return decodeURIComponent(v.slice(1)); } catch (e) { return v; } } return v; };
+  let c = {}; try { c = JSON.parse(d(u['fegest-ui-cfg']) || '{}') || {}; } catch (e) { c = {}; }
+  const tema = d(u['fegest-tema']) || 'noche';
+  const est = c.e === 'moderno' ? 'moderno' : c.e === 'cristal' ? 'cristal' : 'clasico';
+  const fo = ['aurora', 'atardecer', 'oceano', 'bosque'].includes(c.fo) ? c.fo : 'liso';
+  return { modo: tema === 'dia' ? 'claro' : 'oscuro', color: /^#[0-9a-f]{6}$/i.test(u.acento || '') ? u.acento : UI_BASE.color, estilo: est, barra: c.b === 'arriba' ? 'arriba' : 'abajo', fondo: fo, radio: Math.max(6, Math.min(24, +c.r || 14)) };
+}
+function uiAplicar(c) {
+  c = c || uiLeer(); if (c.igual && S.snap) c = Object.assign({}, c, uiDeNotebook());
+  const R = document.documentElement; R.setAttribute('data-modo', c.modo); R.setAttribute('data-estilo', c.estilo); R.setAttribute('data-barra', c.barra); R.setAttribute('data-letra', c.letra);
+  R.style.setProperty('--pri', c.color); R.style.setProperty('--r', c.radio + 'px');
+  const fb = (c.modo === 'oscuro' ? FONDOS_OSC : FONDOS_UI)[c.fondo] || ''; R.style.setProperty('--fondo-img', fb || 'none');
+  R.setAttribute('data-fondo', fb ? '1' : '0');
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', c.modo === 'oscuro' ? '#0b1020' : '#1f2937');
+}
+function uiGuardar(cambios) { const c = Object.assign(uiLeer(), cambios); try { localStorage.setItem('fgm-ui', JSON.stringify(c)); } catch (e) { /* nada */ } uiAplicar(c); }
+function aparienciaHTML() {
+  const c = uiLeer(); const op = (k, lista) => lista.map(([v, t]) => `<button class="chip ${c[k] === v ? 'on' : ''}" data-act="uiset" data-k="${k}" data-v="${v}">${t}</button>`).join('');
+  return `<div class="tarjeta"><h3>🎨 Apariencia</h3>
+    <button class="btn ancho ${c.igual ? '' : 'sec'}" data-act="uiigual">${c.igual ? '✔ Igual que la notebook (tocá para elegir el tuyo)' : '🖥 Igualar a la notebook'}</button>
+    <p class="nota">${c.igual ? 'El celular copia el estilo, los colores y el fondo que elegiste en la notebook.' : 'O elegí cómo querés verlo en este celular:'}</p>
+    <div ${c.igual ? 'style="opacity:.45;pointer-events:none"' : ''}>
+    <label class="campo">Modo</label><div class="chips">${op('modo', [['claro', '☀ Claro'], ['oscuro', '🌙 Oscuro']])}</div>
+    <label class="campo">Estilo</label><div class="chips">${op('estilo', [['clasico', 'Clásico'], ['moderno', 'Moderno'], ['cristal', 'Cristal']])}</div>
+    <label class="campo">Color</label><div class="chips">${COLORES.map(k => `<button class="chip ${c.color === k ? 'on' : ''}" data-act="uiset" data-k="color" data-v="${k}" style="background:${k};border-color:${k};color:#fff;min-width:38px">${c.color === k ? '✓' : '&nbsp;'}</button>`).join('')}</div>
+    <label class="campo">Fondo</label><div class="chips">${op('fondo', [['liso', 'Liso'], ['aurora', 'Aurora'], ['atardecer', 'Atardecer'], ['oceano', 'Océano'], ['bosque', 'Bosque']])}</div>
+    <label class="campo">Barra de botones</label><div class="chips">${op('barra', [['abajo', '⬇ Abajo'], ['arriba', '⬆ Arriba']])}</div>
+    <label class="campo">Tamaño de letra</label><div class="chips">${op('letra', [['normal', 'Normal'], ['grande', 'Grande'], ['xl', 'Muy grande']])}</div></div>
+    <button class="btn sec ancho" style="margin-top:10px" data-act="uireset">Volver al diseño clásico</button></div>`;
+}
+
+/* ---- IAFEF (ayudante) ---- */
+function abrirIA(pre) {
+  const nombre = (S.cfg && S.cfg.eq) || '';
+  if (!ui.ia) ui.ia = [{ de: 'ia', ...window.IAFEF.responder('hola', { plat: 'movil', nombre }) }];
+  hoja(tituloHoja('🤖 IAFEF · tu ayudante') + `<div id="iachat" class="iachat"></div>
+    <div id="iasug" class="chips" style="flex-wrap:wrap"></div>
+    <div class="dos" style="margin-top:6px"><input id="iaq" class="entrada" autocomplete="off" placeholder="Preguntame algo o hacé una cuenta…" enterkeyhint="send"><button class="btn" style="flex:none" data-act="iasend">➤</button></div>
+    <p class="nota" style="margin:8px 0 0">Funciona sin internet. Explica el sistema y hace cuentas; no busca información de afuera.</p>`);
+  iaPintar(); if (pre) iaEnviar(pre);
+}
+function iaPintar() {
+  const c = $('#iachat'); if (!c) return;
+  c.innerHTML = ui.ia.map(m => `<div class="iab ${m.de}">${m.de === 'ia' ? window.IAFEF.html(m.texto) : esc(m.texto)}</div>`).join('');
+  const ult = [...ui.ia].reverse().find(m => m.de === 'ia'); const sug = (ult && ult.sug) || [];
+  $('#iasug').innerHTML = sug.map(s => `<button class="chip" data-act="iasug" data-t="${esc(s)}">${esc(s)}</button>`).join('');
+  c.scrollTop = c.scrollHeight;
+}
+function iaEnviar(txt) {
+  txt = String(txt || '').trim(); if (!txt) return;
+  const r = window.IAFEF.responder(txt, { plat: 'movil', nombre: (S.cfg && S.cfg.eq) || '' });
+  ui.ia.push({ de: 'yo', texto: txt }); ui.ia.push({ de: 'ia', texto: r.texto, sug: r.sug });
+  if (ui.ia.length > 40) ui.ia = ui.ia.slice(-40);
+  const q = $('#iaq'); if (q) q.value = ''; iaPintar();
 }
 
 /* ===== CAJA ===== */
@@ -663,6 +1035,7 @@ function ajustes() {
     ${instalador ? '<button class="btn sec ancho" style="margin-top:8px" data-act="instalar">📲 Instalar como app</button>' : ''}
     <p class="nota">Instalar: en Chrome, Edge y Samsung Internet, menú ⋮ → "Instalar app" o "Agregar a pantalla principal". En Firefox, menú ⋮ → "Instalar". En iPhone (Safari), Compartir → "Agregar a inicio".${ios ? ' <b>Estás en iPhone: usá esa opción.</b>' : ''}</p>
     <label class="campo">Nombre de este celular</label><div class="dos"><input id="aeq" class="entrada" maxlength="20" value="${esc(S.cfg ? S.cfg.eq : '')}"><button class="btn sec" style="flex:none" data-act="aeqok">Guardar</button></div>
+    ${ticketAjustes()}${aparienciaHTML()}
     <button class="btn sec ancho" style="margin-top:14px" data-act="reconectar">Conectar con otra notebook</button>`);
 }
 
@@ -715,7 +1088,7 @@ document.addEventListener('click', async ev => {
   if (t.dataset.tab) { ui.tab = t.dataset.tab; cerrar(); render(); $('#main').scrollTop = 0; return; }
   const a = t.dataset.act, d = t.dataset;
   // acciones que guardan algo: si ya hay una en curso (doble toque) se ignora la segunda
-  const ESCRIBE = ['confirmarVenta', 'fiarok', 'pnuevook', 'peditok', 'anularok', 'fpago', 'cerrarcaja', 'conectar'];
+  const ESCRIBE = ['confirmarVenta', 'fiarok', 'pnuevook', 'peditok', 'anularok', 'fpago', 'cerrarcaja', 'conectar', 'faok', 'ctok', 'masok'];
   if (ESCRIBE.includes(a)) { if (window._ocupado) return; window._ocupado = true; }
   try { await accion(a, d); } finally { if (ESCRIBE.includes(a)) window._ocupado = false; }
 });
@@ -724,6 +1097,42 @@ async function accion(a, d) {
     case 'cerrar': cerrar(); break;
     case 'sync': case 'sync2': { aviso('Sincronizando…'); const ok = await F.sincronizar(true); render(); if (a === 'sync2') ajustes(); aviso(ok ? '✔ Todo al día' : 'No se pudo sincronizar: ' + (S.sync.error || 'sin conexión'), ok ? 'ok' : 'mal'); break; }
     case 'ajustes': ajustes(); break;
+    case 'contactos': abrirContactos(); break;
+    case 'ctnuevo': ctForm(); break;
+    case 'ctok': await ctGuardar(); break;
+    case 'ctwpp': abrirWpp(d.t, ''); break;
+    case 'ia': abrirIA(); break;
+    case 'iasend': iaEnviar($('#iaq').value); break;
+    case 'iasug': iaEnviar(d.t); break;
+    case 'vfoto': verFotoVariante(d.k, d.v); break;
+    case 'ffiltro': ui.fFiltro = d.v; rFiados(); break;
+    case 'fadd': abrirFiadoAgregar(d.k, false); break;
+    case 'faman': faManual(); break;
+    case 'famanok': {
+      const n = $('#fmn').value.trim() || 'Producto a mano'; const pr = parseFloat(String($('#fmp').value).replace(',', '.')); if (!(pr > 0)) return aviso('Poné el precio', 'mal');
+      ui.fa.items.push({ lid: 'L' + Date.now(), k: null, n, c: Math.max(1, parseInt($('#fmc').value, 10) || 1), pr: r2(pr), libre: true }); abrirFiadoAgregar(d.k, true); break; }
+    case 'faadd': faAgregar(d.k); break;
+    case 'faaddv': faAgregar(d.k, d.v); break;
+    case 'famas': ui.fa.items[+d.i].c++; faPintar(); break;
+    case 'famenos': { const it = ui.fa.items[+d.i]; if (--it.c <= 0) ui.fa.items.splice(+d.i, 1); faPintar(); break; }
+    case 'faok': await faGuardar(); break;
+    case 'fwpp': fiadoWpp(d.k); break;
+    case 'wsend': abrirWpp($('#wtel') ? $('#wtel').value : '', d.t); break;
+    case 'tkform': ticketFormulario(d.u); break;
+    case 'tkenviar': await ticketEnviar(d.u); break;
+    case 'tkguardar': { S.tk = { ig: $('#tig').value.trim().replace(/^@/, ''), tel: $('#ttel').value.trim(), msg: $('#tmsg').value.trim() }; await F.kvSet('tk', S.tk); aviso('Guardado', 'ok'); break; }
+    case 'vvista': ui.vVista = d.v; rVentas(); break;
+    case 'vpc': detalleVentaPC(d.i); break;
+    case 'vpcwpp': ticketPC(d.i); break;
+    case 'masivo': abrirMasivo(false); break;
+    case 'mascat': { ui.mas.cat = d.v; abrirMasivo(true); break; }
+    case 'massel': masFiltrados().forEach(p => ui.mas.sel.add(p.key)); ui.mas.prev = null; masPintar(); break;
+    case 'masnada': ui.mas.sel.clear(); ui.mas.prev = null; masPintar(); break;
+    case 'masver': masVer(); break;
+    case 'masok': await masAplicar(); break;
+    case 'uiset': { const v = d.k === 'radio' ? +d.v : d.v; uiGuardar({ [d.k]: v, igual: false }); ajustes(); break; }
+    case 'uiigual': { const c = uiLeer(); uiGuardar({ igual: !c.igual }); ajustes(); break; }
+    case 'uireset': uiGuardar(Object.assign({}, UI_BASE)); ajustes(); break;
     case 'cat': ui.cat = d.v; rVender(); break;
     case 'add': agregarAlCarrito(d.k); break;
     case 'info': infoProducto(d.k); break;
@@ -746,10 +1155,8 @@ async function accion(a, d) {
     case 'cbmenos': { const it = ui.combo.items[+d.i]; if (--it.c <= 0) ui.combo.items.splice(+d.i, 1); cbPintar(); break; }
     case 'cbmodo': cbLeerCampos(); ui.combo.modo = d.v; ui.combo.valor = ''; abrirCombo(ui.combo); break;
     case 'cbmanualtoggle': $('#cbman').hidden = !$('#cbman').hidden; break;
-    case 'cbmanualok': {
-      const n = $('#cbmn').value.trim() || 'Producto a mano'; const p = parseFloat(String($('#cbmp').value).replace(',', '.')); if (!(p > 0)) return aviso('Poné el precio', 'mal');
-      ui.combo.items.push({ lid: 'L' + Date.now(), k: null, n, c: 1, lista: r2(p), co: parseFloat(String($('#cbmc').value).replace(',', '.')) || 0, libre: true });
-      $('#cbmn').value = $('#cbmp').value = $('#cbmc').value = ''; $('#cbman').hidden = true; cbPintar(); break; }
+    case 'cbmanualok': cbManualOkNuevo(); break;
+    case 'cbcarrito': cbLeerCampos(); comboDesdeCarrito(); break;
     case 'cbagregar': cbAlCarrito(); break;
     case 'promoguardar': promoGuardar(); break;
     case 'promousar': promoUsar(+d.i); break;
@@ -759,10 +1166,10 @@ async function accion(a, d) {
     case 'scan': escanear(codigoLeido); break;
     case 'scanpara': { const id = d.para; escanear(v => { const e = document.getElementById(id); if (e) e.value = v; }); break; }
     case 'cobrar': abrirCobro(); break;
-    case 'metodo': ui.cobro.metodo = d.v; ui.cobro.cliente = $('#cliente') ? $('#cliente').value : ''; pintarCobro(); break;
-    case 'dividir': ui.cobro.cliente = $('#cliente').value; ui.cobro.dividir = !ui.cobro.dividir;
+    case 'metodo': ui.cobro.metodo = d.v; cobroCampos(); pintarCobro(); break;
+    case 'dividir': cobroCampos(); ui.cobro.dividir = !ui.cobro.dividir;
       if (ui.cobro.dividir) ui.cobro.pagos = [{ metodo: 'EFECTIVO', monto: '' }, { metodo: 'TRANSFERENCIA', monto: '' }]; pintarCobro(); break;
-    case 'pgmas': ui.cobro.pagos.push({ metodo: 'EFECTIVO', monto: '' }); ui.cobro.cliente = $('#cliente').value; pintarCobro(); break;
+    case 'pgmas': ui.cobro.pagos.push({ metodo: 'EFECTIVO', monto: '' }); cobroCampos(); pintarCobro(); break;
     case 'confirmarVenta': await confirmarVenta(); break;
     case 'fiar': fiarDesdeCarrito(); break;
     case 'fiarok': await fiarOk(); break;
@@ -794,11 +1201,20 @@ document.addEventListener('input', ev => {
   else if (t.id === 'cfondo' || t.id === 'ccont') actualizarCaja();
   else if (t.id === 'mpct') mayoPreview();
   else if (t.id === 'cbq') cbBuscar();
+  else if (t.id === 'faq') faBuscar();
+  else if (t.id === 'ctq') ctPintar();
+  else if (t.id === 'masq') { ui.mas.q = t.value; masPintar(); }
+  else if (t.dataset && t.dataset.mas) { ui.mas[t.dataset.mas] = t.value; ui.mas.prev = null; }
   else if (t.id === 'cbv' || t.id === 'cbn') { cbLeerCampos(); cbPintar(); }
   else if (t.dataset && t.dataset.pg === 'v') ui.cobro.pagos[+t.dataset.i].monto = t.value;
 });
-document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'cbt') { cbLeerCampos(); cbPintar(); } else if (t.dataset && t.dataset.mi !== undefined) mayoPreview(); if (t.dataset && t.dataset.pg === 'm') ui.cobro.pagos[+t.dataset.i].metodo = t.value; });
+document.addEventListener('change', ev => { const t = ev.target;
+  if (t.dataset && t.dataset.fi !== undefined) return fiadoSeleccion();
+  if (t.dataset && t.dataset.masp !== undefined) { if (t.checked) ui.mas.sel.add(t.dataset.masp); else ui.mas.sel.delete(t.dataset.masp); ui.mas.prev = null; return masPintar(); }
+  if (t.dataset && t.dataset.mas) { ui.mas[t.dataset.mas] = t.value; ui.mas.prev = null; return; }
+  if (t.id === 'cbt') { cbLeerCampos(); cbPintar(); } else if (t.dataset && t.dataset.mi !== undefined) mayoPreview(); if (t.dataset && t.dataset.pg === 'm') ui.cobro.pagos[+t.dataset.i].metodo = t.value; });
 document.addEventListener('keydown', ev => {
+  if (ev.key === 'Enter' && ev.target.id === 'iaq') { ev.preventDefault(); iaEnviar(ev.target.value); return; }
   if (ev.key === 'Enter' && ev.target.id === 'q') {
     const v = ev.target.value.trim(); const p = F.productos().find(x => x.cb && x.cb === v);
     if (p) { ev.preventDefault(); ui.q = ''; ev.target.value = ''; agregarAlCarrito(p.key); pintarLista(); }
