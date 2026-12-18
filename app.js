@@ -474,7 +474,8 @@ async function fiarOk() {
 function rProductos() {
   if (!S.snap) { $('#main').innerHTML = sinCatalogo(); return; }
   $('#main').innerHTML = `<div class="buscar"><input id="pq" type="search" autocomplete="off" placeholder="Buscar producto…" value="${esc(ui.pq)}">
-    <button class="btn sec" data-act="masivo" aria-label="Editar varios">✏️ Varios</button><button class="btn" data-act="pnuevo">＋ Nuevo</button></div><div id="plista"></div>`;
+    <button class="btn sec" data-act="masivo" aria-label="Editar varios">✏️ Varios</button><button class="btn" data-act="pnuevo">＋ Nuevo</button></div>
+    <button class="btn sec ancho chico" style="margin:0 0 8px" data-act="ctnuevoc">🎁 Armar un combo para la tienda</button><div id="plista"></div>`;
   pintarProductos();
 }
 function pintarProductos() {
@@ -507,6 +508,90 @@ async function guardarEdicion(key) {
   if (!Object.keys(campos).length && op.stock_nuevo == null) return cerrar();
   await F.nuevaOp('prod_edit', op); cerrar(); render(); aviso('✔ Producto actualizado', 'ok');
 }
+/* ---- Combo para la TIENDA (se arma acá y aparece en FeGest > Tienda > Combos y en la tienda online) ---- */
+const CTC_MAX_B64 = 30000;      // la celda de la hoja admite ~50.000 caracteres: la foto tiene que entrar con margen
+function ctcAbrir() {
+  ui.ctc = { nombre: '', precio: '', desc: '', items: [], foto: null };
+  hoja(tituloHoja('🎁 Combo para la tienda') + `<p class="nota">Queda en la notebook (Tienda → Combos) y se publica en la tienda online con <b>solo el precio del combo</b>.</p>
+    <label class="campo">Nombre del combo *</label><input id="ctcn" class="entrada" maxlength="80" placeholder="Ej: Kit cuidado facial">
+    <div class="dos"><div><label class="campo">Precio del combo *</label><input id="ctcp" class="entrada" inputmode="decimal" placeholder="0"></div>
+    <div><label class="campo">Foto (opcional)</label><button class="btn sec ancho" data-act="ctcfoto" style="padding:11px">📷 Sacar / elegir</button></div></div>
+    <input id="ctcfoto" type="file" accept="image/*" hidden>
+    <div id="ctcfotovista"></div>
+    <label class="campo">Descripción (opcional)</label><input id="ctcd" class="entrada" maxlength="300" placeholder="Ej: Incluye jabón, crema y tónico">
+    <label class="campo">Productos del combo *</label>
+    <input id="ctcq" type="search" class="entrada" autocomplete="off" placeholder="Buscar producto o código…">
+    <div id="ctcres"></div><div id="ctclista"></div><div id="ctcinfo" class="nota"></div>
+    <button class="btn ok ancho" style="margin-top:12px;padding:14px" data-act="ctcok">Crear combo</button>`, () => { ui.ctc = null; });
+  ctcPintar();
+}
+function ctcLeer() {
+  const c = ui.ctc; if (!c) return;
+  c.nombre = ($('#ctcn') || {}).value || ''; c.precio = ($('#ctcp') || {}).value || ''; c.desc = ($('#ctcd') || {}).value || '';
+}
+function ctcBuscar() {
+  const q = $('#ctcq').value; const box = $('#ctcres'); if (!q.trim()) { box.innerHTML = ''; return; }
+  const l = filtrarProductos(q, '').filter(p => !p.mv).slice(0, 6);
+  box.innerHTML = l.length ? l.map(p => filaProducto(p, 'ctcadd')).join('') : '<div class="nota" style="padding:6px">Sin resultados</div>';
+}
+function ctcAgregar(key, variante) {
+  const p = S.derivado.P.get(key); if (!p) return; ctcLeer();
+  if (p.vs && p.vs.length && variante == null) {
+    $('#ctcres').innerHTML = `<div class="nota">${esc(p.n)}: elegí la variante para este combo</div>` + p.vs.map(v => filaVariante(p, v, 'ctcaddv')).join('');
+    return;
+  }
+  const v = variante || ''; const ex = ui.ctc.items.find(i => i.k === key && i.v === v);
+  if (ex) ex.c++; else ui.ctc.items.push({ k: key, n: p.n, v, c: 1, lista: F.precioOferta(p), s: variante ? ((p.vs.find(x => x[0] === variante) || [0, 0])[1]) : p.s, im: p });
+  $('#ctcq').value = ''; $('#ctcres').innerHTML = ''; ctcPintar();
+}
+function ctcPintar() {
+  const c = ui.ctc; if (!c || !$('#ctclista')) return;
+  $('#ctclista').innerHTML = c.items.length ? c.items.map((it, k) => `<div class="lin">${(m => m ? `<img class="mini" src="${esc(m)}" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.style.display='none'">` : '')(fotoMini(it.im.im) || fotoLocal(it.im))}<div class="nom"><b>${esc(it.n)}${it.v ? ' · ' + esc(it.v) : ''}</b><small>${mon(it.lista)} c/u · ${it.s} u. en stock${it.s < it.c ? ' ⚠' : ''}</small></div>
+      <div class="cant"><button data-act="ctcmenos" data-i="${k}">−</button><span>${it.c}</span><button data-act="ctcmas" data-i="${k}">+</button></div></div>`).join('')
+    : '<div class="vacio" style="padding:12px">Todavía no agregaste productos</div>';
+  const suma = r2(c.items.reduce((a, i) => a + i.lista * i.c, 0));
+  $('#ctcinfo').textContent = c.items.length ? `Los productos sueltos suman ${mon(suma)} (esto solo lo ves vos: en la tienda se muestra únicamente el precio del combo).` : '';
+  const fv = $('#ctcfotovista');
+  if (fv) fv.innerHTML = c.foto ? `<div class="dos" style="align-items:center;margin-top:6px"><img src="${c.foto}" style="width:72px;height:72px;object-fit:cover;border-radius:10px"><button class="btn sec chico" data-act="ctcquitarfoto">Quitar foto</button></div>` : '';
+}
+/* achica la foto a un JPEG chico (la hoja admite poco por celda) */
+function ctcReducirFoto(file) {
+  return new Promise((ok, mal) => {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => {
+      try {
+        let lado = 360, q = 0.72, out = '';
+        for (let i = 0; i < 12; i++) {
+          const esc_ = Math.min(1, lado / Math.max(img.width, img.height)); const cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round(img.width * esc_)); cv.height = Math.max(1, Math.round(img.height * esc_));
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); out = cv.toDataURL('image/jpeg', q);
+          if (out.length <= CTC_MAX_B64) break;
+          if (q > 0.45) q -= 0.1; else lado = Math.round(lado * 0.8);
+        }
+        URL.revokeObjectURL(url); out.length <= CTC_MAX_B64 ? ok(out) : mal(new Error('grande'));
+      } catch (e) { mal(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('imagen')); };
+    img.src = url;
+  });
+}
+async function ctcGuardar() {
+  const c = ui.ctc; if (!c) return; ctcLeer();
+  const nombre = c.nombre.trim(), precio = parseFloat(String(c.precio).replace(',', '.'));
+  if (!nombre) return aviso('Falta el nombre del combo', 'mal');
+  if (!(precio > 0)) return aviso('Poné el precio del combo', 'mal');
+  if (!c.items.length) return aviso('Agregá al menos un producto', 'mal');
+  const op = { ref: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), nombre, precio: r2(precio), descripcion: c.desc.trim(),
+    items: c.items.map(i => ({ k: i.k, n: i.n, v: i.v, c: i.c })) };
+  if (c.foto) op.foto = c.foto;
+  await F.nuevaOp('combo_nuevo', op); ui.ctc = null; cerrar(); render();
+  aviso('✔ Combo enviado: aparece en la notebook y en la tienda en unos minutos', 'ok');
+}
+document.addEventListener('change', async e => {
+  const t = e.target; if (!t || t.id !== 'ctcfoto' || !t.files || !t.files[0] || !ui.ctc) return;
+  try { ui.ctc.foto = await ctcReducirFoto(t.files[0]); ctcPintar(); } catch (_) { aviso('No pude usar esa foto, probá con otra', 'mal'); }
+  t.value = '';
+});
 function nuevoProducto() {
   hoja(tituloHoja('Producto nuevo') + `<label class="campo">Nombre *</label><input id="nn" class="entrada" maxlength="120">
     <div class="dos"><div><label class="campo">Precio *</label><input id="np" class="entrada" inputmode="decimal"></div>
@@ -1174,6 +1259,14 @@ async function accion(a, d) {
     case 'fiar': fiarDesdeCarrito(); break;
     case 'fiarok': await fiarOk(); break;
     case 'pnuevo': nuevoProducto(); break;
+    case 'ctnuevoc': ctcAbrir(); break;
+    case 'ctcadd': ctcAgregar(d.k); break;
+    case 'ctcaddv': ctcAgregar(d.k, d.v); break;
+    case 'ctcmas': ui.ctc.items[+d.i].c++; ctcPintar(); break;
+    case 'ctcmenos': { const it = ui.ctc.items[+d.i]; if (--it.c <= 0) ui.ctc.items.splice(+d.i, 1); ctcPintar(); break; }
+    case 'ctcfoto': { const f = $('#ctcfoto'); if (f) f.click(); break; }
+    case 'ctcquitarfoto': ui.ctc.foto = null; ctcPintar(); break;
+    case 'ctcok': ctcGuardar(); break;
     case 'pnuevook': await guardarNuevo(); break;
     case 'pedit': editarProducto(d.k); break;
     case 'peditok': await guardarEdicion(d.k); break;
@@ -1201,6 +1294,8 @@ document.addEventListener('input', ev => {
   else if (t.id === 'cfondo' || t.id === 'ccont') actualizarCaja();
   else if (t.id === 'mpct') mayoPreview();
   else if (t.id === 'cbq') cbBuscar();
+  else if (t.id === 'ctcq') ctcBuscar();
+  else if (t.id === 'ctcn' || t.id === 'ctcp' || t.id === 'ctcd') ctcLeer();
   else if (t.id === 'faq') faBuscar();
   else if (t.id === 'ctq') ctPintar();
   else if (t.id === 'masq') { ui.mas.q = t.value; masPintar(); }
