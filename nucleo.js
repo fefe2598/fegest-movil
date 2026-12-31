@@ -1,9 +1,9 @@
 'use strict';
-/* FeGest Feria — NÚCLEO: guardado en el celular, nube, sincronización y cálculo de stock.
+/* FeGest Móvil — NÚCLEO: guardado en el celular, nube, sincronización y cálculo de stock.
    Todo lo que se hace queda primero en el celular (IndexedDB) y después se sube a la nube
    cuando hay internet. El stock que se ve = catálogo de la notebook + operaciones nuevas. */
 
-const VERSION = '1.0.34';
+const VERSION = '1.0.37';
 const F = {};            // espacio de nombres compartido con app.js
 
 /* ───────────── IndexedDB ───────────── */
@@ -44,6 +44,7 @@ const S = F.S = {
   tk: {},
   sync: { estado: 'idle', ultima: '', error: '', enCurso: false },
   derivado: null,
+  tn: { ped: null, avi: null, pend: [] },   // [v1.0.37] pedidos/avisos de la tienda online (marca de lo último visto + lista sin ver)
 };
 
 function ahora() {
@@ -68,6 +69,7 @@ F.cargar = async function () {
   S.may = (await kvGet('may')) || { on: false, pct: null };
   S.promos = (await kvGet('promos')) || [];
   S.tk = (await kvGet('tk')) || {};
+  S.tn = (await kvGet('tn')) || { ped: null, avi: null, pend: [] };     // [v1.0.37] pedidos de la tienda sin mirar
   S.fondo = (await kvGet('fondo')) || '';
   S.ultCierre = (await kvGet('ultCierre')) || '';
   S.sync.ultima = (await kvGet('ultimaSync')) || '';
@@ -184,6 +186,7 @@ F.sincronizar = async function (manual) {
       }
     }
     try { if (await bajarFotos()) huboCambio = true; } catch (e) { /* las fotos nunca frenan la sincronización */ }
+    try { await F.revisarTienda(manual); } catch (e) { /* el aviso de la tienda nunca frena la sincronización */ }
     await podar();
     S.sync.estado = 'ok'; S.sync.error = ''; S.sync.ultima = ahora(); await kvSet('ultimaSync', S.sync.ultima);
     if (huboCambio) F.recalcular();
@@ -197,6 +200,39 @@ F.sincronizar = async function (manual) {
     F.pintarEstado && F.pintarEstado();
     F.alActualizar && F.alActualizar();
   }
+};
+
+/* ───────────── [v1.0.37] Pedidos de la tienda online: aviso en el celular ─────────────
+   Usa la acción 'tienda_pull' que ya trae el script de la nube de cada negocio (no hace falta actualizar el script).
+   La primera vez solo toma nota de "hasta acá" (no avisa por pedidos viejos). Después, cada ~1 minuto (si la app
+   está abierta) pregunta si hay pedidos o avisos nuevos y los deja en una lista hasta que el vendedor los marque como vistos. */
+let _tnUlt = 0;
+F.revisarTienda = async function (forzar) {
+  if (!S.snap || !S.snap.tn || !S.cfg) return false;                  // la notebook avisa en el catálogo si la tienda está activa
+  if (!forzar && Date.now() - _tnUlt < 55000) return false;
+  _tnUlt = Date.now();
+  const tn = S.tn || (S.tn = { ped: null, avi: null, pend: [] });
+  const primera = tn.ped == null || tn.avi == null;
+  const r = await hub('tienda_pull', { ped: primera ? 1e9 : tn.ped, cli: 1e9, avi: primera ? 1e9 : tn.avi }, 25000);
+  const nuevos = [];
+  for (const p of r.pedidos || []) {
+    if (p.estado && p.estado !== 'nuevo') continue;
+    const pj = p.pedido || {}, cl = pj.cliente || {}, en = pj.entrega || {};
+    nuevos.push({ t: 'p', c: String(p.codigo || ''), ts: p.ts || '', n: ((cl.nombre || '') + ' ' + (cl.apellido || '')).trim(), tel: cl.tel || '',
+      tot: Number(pj.total) || 0, it: (pj.items || []).map(i => ({ n: i.n, c: i.c })).slice(0, 12), en: en.tipo || '', pago: pj.pago || '', nota: pj.nota || '' });
+  }
+  for (const a of r.avisos || []) nuevos.push({ t: 'a', c: 'a' + a.seq, ts: a.ts || '', n: a.nombre || '', tel: a.tel || '', prod: a.producto || '', nota: a.texto || '' });
+  tn.ped = Number(r.ped_ultima) || 0; tn.avi = Number(r.avi_ultima) || 0;
+  if (!primera) for (const x of nuevos) if (!tn.pend.some(y => y.c === x.c)) tn.pend.push(x);
+  await kvSet('tn', tn);
+  if (!primera && nuevos.length && F.alTienda) F.alTienda(nuevos);
+  F.pintarTienda && F.pintarTienda();
+  return nuevos.length > 0;
+};
+F.tnMarcarVistos = async function (codigos) {
+  const tn = S.tn; if (!tn) return;
+  tn.pend = codigos ? tn.pend.filter(x => !codigos.includes(x.c)) : [];
+  await kvSet('tn', tn); F.pintarTienda && F.pintarTienda();
 };
 
 /* borra operaciones ya numeradas con más de 21 días (para no crecer sin fin) */
