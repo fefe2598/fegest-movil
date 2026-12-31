@@ -1,5 +1,5 @@
-// FeGest Feria — service worker: la app abre y funciona sin internet.
-const VERSION = 'fegest-feria-v1.0.34-202612181400';
+// FeGest Móvil — service worker: la app abre y funciona sin internet.
+const VERSION = 'fegest-movil-v1.0.37-202612310049';
 const ARCHIVOS = ['./', './index.html', './nucleo.js', './app.js', './iafef.js', './estilos.css', './zxing.min.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
