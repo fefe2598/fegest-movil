@@ -1,7 +1,7 @@
 {
-  "name": "FeGest Feria",
-  "short_name": "FeGest Feria",
-  "description": "Ventas de feria: funciona sin internet y se sincroniza con la notebook del local.",
+  "name": "FeGest Móvil",
+  "short_name": "FeGest Móvil",
+  "description": "Ventas desde el celular: funciona sin internet y se sincroniza con la notebook del local.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
