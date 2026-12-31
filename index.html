@@ -2,12 +2,12 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>FeGest Feria</title>
+<title>FeGest Móvil</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f2937">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="FeGest Feria">
+<meta name="apple-mobile-web-app-title" content="FeGest Móvil">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -19,12 +19,14 @@ try{var u=JSON.parse(localStorage.getItem('fgm-ui')||'null');if(u){var R=documen
 <body>
 <div id="app">
   <header id="top">
-    <div id="titulo">FeGest <span>Feria</span></div>
+    <div id="titulo">FeGest <span>Móvil</span></div>
     <button id="estado" type="button" data-act="sync" aria-label="Estado de sincronización"><i id="punto"></i><span id="estadoTxt">…</span></button>
+    <button class="ib" id="btnTienda" type="button" data-act="pedidos" aria-label="Pedidos de la tienda" hidden>🛍<b id="tnBadge" hidden>0</b></button>
     <button class="ib" type="button" data-act="ia" aria-label="IAFEF, ayudante">🤖</button>
     <button class="ib" type="button" data-act="contactos" aria-label="Contactos de WhatsApp">👥</button>
     <button id="menu" class="ib" type="button" data-act="ajustes" aria-label="Ajustes">⚙</button>
   </header>
+  <div id="bannerTn" hidden></div>
   <main id="main"></main>
   <div id="barraCarrito" hidden></div>
   <nav id="tabs">
