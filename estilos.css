@@ -124,3 +124,18 @@ html[data-estilo=cristal][data-fondo="0"][data-modo=oscuro] body{background:line
 html[data-estilo=cristal] #app{background:transparent}
 html[data-letra=grande]{--z:1.12}
 html[data-letra=xl]{--z:1.26}
+
+/* [v1.0.37] aviso de pedidos de la tienda */
+#btnTienda{position:relative}
+#tnBadge{position:absolute;top:-4px;right:-2px;background:#e53935;color:#fff;border-radius:999px;font-size:11px;min-width:17px;height:17px;line-height:17px;text-align:center;font-weight:700;padding:0 4px}
+#bannerTn{background:#e53935;color:#fff;padding:9px 14px;font-weight:700;font-size:calc(14px * var(--z,1));display:flex;align-items:center;gap:10px;cursor:pointer}
+#bannerTn[hidden]{display:none}
+#bannerTn span{flex:1}
+#bannerTn u{font-weight:600}
+@keyframes tnLat{0%,100%{opacity:1}50%{opacity:.72}}
+#bannerTn.nuevo{animation:tnLat 1s ease-in-out 6}
+.tn-card{border:1px solid var(--borde,#ddd);border-radius:12px;padding:11px 12px;margin:9px 0;background:var(--fondo2,#fff)}
+.tn-card h3{margin:0 0 3px;font-size:calc(15px * var(--z,1))}
+.tn-card .tn-l{font-size:calc(13px * var(--z,1));opacity:.85;margin:2px 0}
+.tn-acc{display:flex;gap:8px;margin-top:8px}
+.tn-acc .btn{flex:1}
