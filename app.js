@@ -1,5 +1,5 @@
 'use strict';
-/* FeGest Feria — pantallas. La lógica de guardado y sincronización está en nucleo.js */
+/* FeGest Móvil — pantallas. La lógica de guardado y sincronización está en nucleo.js */
 const $ = s => document.querySelector(s);
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mon = n => ((S.snap && S.snap.neg && S.snap.neg.moneda) || '$') + ' ' + Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
@@ -33,7 +33,76 @@ function tituloHoja(t) { return `<h2>${esc(t)}<button type="button" data-act="ce
 F.pintarEstado = function () {
   const [cls, txt] = F.resumenEstado();
   $('#punto').className = cls; $('#estadoTxt').textContent = txt;
+  F.pintarTienda();
 };
+
+/* ───────────── [v1.0.37] pedidos y avisos de la tienda online ───────────── */
+let _tnBanner = null;
+F.pintarTienda = function () {
+  const b = $('#btnTienda'), ban = $('#bannerTn'); if (!b || !ban) return;
+  const activa = !!(S.cfg && S.snap && S.snap.tn);
+  b.hidden = !activa;
+  const pend = (S.tn && S.tn.pend) || [], n = pend.length;
+  $('#tnBadge').hidden = !n; $('#tnBadge').textContent = n > 99 ? '99+' : String(n);
+  if (!activa || !n) { ban.hidden = true; return; }
+  const np = pend.filter(x => x.t === 'p').length, na = n - np;
+  const txt = [np ? np + (np === 1 ? ' pedido nuevo' : ' pedidos nuevos') : '', na ? na + (na === 1 ? ' aviso de cliente' : ' avisos de clientes') : ''].filter(Boolean).join(' y ');
+  ban.innerHTML = '<span>🛍 ' + esc(txt) + ' en la tienda</span><u>Ver</u>';
+  ban.hidden = false;
+};
+function tnSonar() {
+  try { if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]); } catch (e) { }
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const c = new AC(), t0 = c.currentTime;
+    [[880, 0], [1175, 0.18], [1568, 0.36]].forEach(([f, d]) => {
+      const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(c.destination);
+      g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.25, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.17);
+      o.start(t0 + d); o.stop(t0 + d + 0.2);
+    });
+    setTimeout(() => { try { c.close(); } catch (e) { } }, 1200);
+  } catch (e) { }
+}
+F.alTienda = function (nuevos) {
+  tnSonar();
+  const np = nuevos.filter(x => x.t === 'p').length;
+  const txt = np ? '🛍 ¡Pedido nuevo en la tienda!' : '🔔 Un cliente pide que le avisen';
+  const ban = $('#bannerTn'); if (ban) { ban.classList.remove('nuevo'); void ban.offsetWidth; ban.classList.add('nuevo'); }
+  aviso(txt, 'ok');
+  try {
+    if (window.Notification && Notification.permission === 'granted') {
+      const x = nuevos[0], cuerpo = x.t === 'p' ? ((x.n || 'Un cliente') + ' · ' + mon(x.tot)) : ((x.n || 'Un cliente') + ' quiere: ' + (x.prod || ''));
+      const op = { body: cuerpo, tag: 'fg-tienda', renotify: true, icon: 'icon-192.png', vibrate: [200, 100, 200] };
+      if (navigator.serviceWorker && navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(r => r.showNotification(txt, op)).catch(() => { try { new Notification(txt, op); } catch (e) { } });
+      else new Notification(txt, op);
+    }
+  } catch (e) { }
+};
+function abrirPedidosTienda() {
+  const pend = (S.tn && S.tn.pend) || [];
+  const permiso = window.Notification ? Notification.permission : 'no';
+  const bell = permiso === 'granted' ? '<p class="nota">🔔 Avisos del sistema activados. Suenan y vibran mientras la app está abierta (aunque esté en segundo plano unos minutos).</p>'
+    : permiso === 'denied' ? '<p class="nota">🔕 Los avisos del sistema están bloqueados en este celular (se desbloquean desde los ajustes del navegador). Igual verás el cartel rojo con sonido cuando la app esté abierta.</p>'
+    : permiso === 'default' ? '<button class="btn sec ancho chico" data-act="tnpermiso">🔔 Activar avisos en este celular</button>' : '';
+  const card = x => {
+    if (x.t === 'p') {
+      const its = (x.it || []).map(i => esc(i.n) + (i.c > 1 ? ' ×' + i.c : '')).join(', ');
+      return `<div class="tn-card"><h3>🛍 ${esc(x.n || 'Cliente')} · ${mon(x.tot)}</h3>
+        <div class="tn-l">Pedido <b>${esc(x.c)}</b> · ${esc(String(x.ts || '').slice(5, 16))}</div>
+        <div class="tn-l">${its || 'Sin detalle'}</div>
+        <div class="tn-l">${x.en === 'envio' ? '🚚 Envío' : x.en === 'retiro' ? '🏪 Retira en el local' : esc(x.en || '')}${x.pago ? ' · ' + esc(x.pago) : ''}</div>
+        ${x.nota ? `<div class="tn-l">📝 ${esc(x.nota)}</div>` : ''}
+        <div class="tn-acc"><button class="btn sec chico" data-act="tnwpp" data-c="${esc(x.c)}">💬 WhatsApp</button><button class="btn chico" data-act="tnvisto" data-c="${esc(x.c)}">✔ Visto</button></div></div>`;
+    }
+    return `<div class="tn-card"><h3>🔔 ${esc(x.n || 'Un cliente')} quiere: ${esc(x.prod || '')}</h3>
+      <div class="tn-l">${esc(String(x.ts || '').slice(5, 16))}${x.tel ? ' · ' + esc(x.tel) : ''}</div>${x.nota ? `<div class="tn-l">📝 ${esc(x.nota)}</div>` : ''}
+      <div class="tn-acc"><button class="btn sec chico" data-act="tnwpp" data-c="${esc(x.c)}">💬 WhatsApp</button><button class="btn chico" data-act="tnvisto" data-c="${esc(x.c)}">✔ Visto</button></div></div>`;
+  };
+  hoja(tituloHoja('🛍 Tienda online') + bell +
+    (pend.length ? `<p class="nota">El pedido se gestiona (pago, armado, envío) desde FeGest en la notebook, en <b>Tienda → Pedidos</b>. Acá solo te enteras al instante y le podés escribir al cliente.</p>` +
+      pend.slice().reverse().map(card).join('') + `<button class="btn sec ancho" style="margin-top:10px" data-act="tnvistos">Marcar todo como visto</button>`
+      : '<p class="nota" style="padding:14px 0">No hay pedidos ni avisos nuevos. Cuando llegue uno suena, vibra y aparece acá.</p>'));
+}
 F.alActualizar = function () {
   if (hayHoja() || !S.cfg || ui.conectando) return;
   const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
@@ -71,7 +140,7 @@ function bienvenida() {
   const pre = ui.enlacePre || '';
   $('#main').innerHTML = `<div class="bienvenida">
     <h1>Conectar con la notebook</h1>
-    <p class="nota">Una sola vez. Abrí el <b>enlace de conexión</b> que te muestra FeGest en la notebook (Configuración → 📱 Celular / Feria), o pegalo acá.</p>
+    <p class="nota">Una sola vez. Abrí el <b>enlace de conexión</b> que te muestra FeGest en la notebook (Configuración → 📱 FeGest Móvil), o pegalo acá.</p>
     <label class="campo">Enlace de conexión</label>
     <textarea id="enlace" class="entrada" rows="3" placeholder="https://…#u=…&t=…">${esc(pre)}</textarea>
     <label class="campo">Nombre de este celular</label>
@@ -1084,7 +1153,7 @@ function rCaja() {
       <label class="campo">Efectivo que contaste</label><input id="ccont" class="entrada" inputmode="decimal" placeholder="${esperado}">
       <div id="cdif" class="nota" style="font-weight:700;font-size:15px;margin:6px 0"></div>
       <label class="campo">Nota (opcional)</label><input id="cnota" class="entrada" maxlength="120" placeholder="Ej: faltó cambio">
-      <button class="btn ancho" style="margin-top:12px" data-act="cerrarcaja">Cerrar caja de la feria</button></div>
+      <button class="btn ancho" style="margin-top:12px" data-act="cerrarcaja">Cerrar caja</button></div>
     ${cierres.length ? `<div class="tarjeta"><h3>Cierres anteriores</h3>${cierres.map(o => `<div class="kv"><span>${o.ts.slice(0, 16)}</span><b>${mon(o.p.contado)} <small class="nota">(dif. ${mon(o.p.contado - o.p.esperado)})</small></b></div>`).join('')}</div>` : ''}`;
   $('#barraCarrito').hidden = true;
 }
@@ -1169,6 +1238,7 @@ function codigoLeido(cod) {
 
 /* ───────────── eventos ───────────── */
 document.addEventListener('click', async ev => {
+  if (ev.target.closest('#bannerTn')) { abrirPedidosTienda(); return; }
   const t = ev.target.closest('[data-act],[data-tab]'); if (!t) { if (ev.target.id === 'velo') cerrar(); return; }
   if (t.dataset.tab) { ui.tab = t.dataset.tab; cerrar(); render(); $('#main').scrollTop = 0; return; }
   const a = t.dataset.act, d = t.dataset;
@@ -1182,6 +1252,14 @@ async function accion(a, d) {
     case 'cerrar': cerrar(); break;
     case 'sync': case 'sync2': { aviso('Sincronizando…'); const ok = await F.sincronizar(true); render(); if (a === 'sync2') ajustes(); aviso(ok ? '✔ Todo al día' : 'No se pudo sincronizar: ' + (S.sync.error || 'sin conexión'), ok ? 'ok' : 'mal'); break; }
     case 'ajustes': ajustes(); break;
+    case 'pedidos': abrirPedidosTienda(); break;
+    case 'tnpermiso': { try { await Notification.requestPermission(); } catch (e) { } abrirPedidosTienda(); break; }
+    case 'tnvisto': await F.tnMarcarVistos([d.c]); abrirPedidosTienda(); break;
+    case 'tnvistos': await F.tnMarcarVistos(null); cerrar(); break;
+    case 'tnwpp': {
+      const x = ((S.tn && S.tn.pend) || []).find(y => y.c === d.c); if (!x) break;
+      abrirWpp(x.tel, x.t === 'p' ? `Hola ${x.n || ''}! Recibimos tu pedido ${x.c} de la tienda 🛍` : `Hola ${x.n || ''}! Te escribo por ${x.prod || 'lo que pediste'} 😊`); break;
+    }
     case 'contactos': abrirContactos(); break;
     case 'ctnuevo': ctForm(); break;
     case 'ctok': await ctGuardar(); break;
@@ -1320,6 +1398,7 @@ window.addEventListener('offline', () => { S.sync.estado = 'off'; F.pintarEstado
 document.addEventListener('visibilitychange', () => { if (!document.hidden) F.sincronizar(); });
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalador = e; });
 setInterval(() => { if (!document.hidden && S.cfg) F.sincronizar(); }, 30000);
+setInterval(() => { if (!document.hidden && S.cfg) F.revisarTienda().catch(() => { }); }, 20000);      // [v1.0.37] (revisarTienda se frena sola a 1 consulta por minuto)
 
 /* ───────────── arranque ───────────── */
 (async function iniciar() {
